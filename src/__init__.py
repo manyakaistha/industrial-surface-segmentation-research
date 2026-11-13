@@ -1,0 +1,1 @@
+"""Industrial surface segmentation."""

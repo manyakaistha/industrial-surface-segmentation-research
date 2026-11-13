@@ -1,0 +1,66 @@
+import torch
+import torch.nn.functional as F
+import segmentation_models_pytorch as smp
+
+def contiguous_mps_features(module, args, features):
+    # ConvNeXt and CAFormer return strided feature tensors. Local PyTorch 2.8 MPS
+    # BatchNorm backward in the decoder rejects that layout. Copy only on MPS;
+    # preserve values/state keys and leave CUDA's faster layout untouched.
+    if features and features[0].device.type == 'mps':
+        return [feature.contiguous() for feature in features]
+    return features
+
+class NativeResolutionModel(torch.nn.Module):
+    """Isotropic image upsampling inside the model; loss and predictions stay native.
+
+    Masks are never interpolated. Downsample logits before sigmoid/softmax, identically
+    in train, validation and inference; the wrapper is persisted in checkpoint config.
+    """
+    def __init__(self, model, scale):
+        super().__init__()
+        self.model, self.scale = model, scale
+
+    def forward(self, images):
+        shape = images.shape[-2:]
+        enlarged = F.interpolate(images, scale_factor=self.scale, mode='bilinear', align_corners=False)
+        logits = self.model(enlarged)
+        return F.interpolate(logits, size=shape, mode='bilinear', align_corners=False)
+
+def build_model(cfg, pretrained=True):
+    if cfg.decoder in ('FreqSegformer','FreqControl','WPFormer'):
+        if cfg.head!='softmax' or (cfg.input_scale!=1 and cfg.decoder!='WPFormer'):
+            raise ValueError('Frequency pilot requires native generalist softmax (WPFormer may use input_scale 2)')
+        from .frequency import build_frequency_model
+        model=build_frequency_model(cfg,pretrained)
+        return model if cfg.input_scale==1 else NativeResolutionModel(model,cfg.input_scale)
+    kwargs = dict(encoder_name=cfg.encoder, encoder_weights=cfg.encoder_weights if pretrained and cfg.encoder_weights != 'none' else None, in_channels=1, classes=4 if cfg.head == 'sigmoid' else 5, activation=None)
+    if cfg.decoder in ('Unet', 'UnetPlusPlus'):
+        kwargs['decoder_channels'] = tuple(cfg.decoder_channels)
+        kwargs['decoder_attention_type'] = cfg.decoder_attention or None
+    if cfg.decoder == 'DeepLabV3Plus':
+        kwargs.update(encoder_output_stride=cfg.encoder_output_stride, decoder_atrous_rates=tuple(cfg.decoder_atrous_rates))
+    if cfg.decoder not in ('Unet', 'UnetPlusPlus', 'FPN', 'DeepLabV3Plus', 'Segformer'):
+        raise ValueError('unsupported decoder')
+    model = getattr(smp, cfg.decoder)(**kwargs)
+    if cfg.encoder.startswith(('tu-convnext', 'tu-caformer')):
+        model.encoder.register_forward_hook(contiguous_mps_features)
+    if cfg.parallel_backend == 'ddp' and cfg.encoder.startswith('efficientnet-'):
+        # SMP's classic EfficientNet encoder retains classification-only head
+        # modules but forward() stops at feature blocks. Freeze these unused
+        # parameters so DDP has no missing-gradient reductions; keep state keys.
+        for name in ('_conv_head', '_bn1'):
+            module=getattr(model.encoder,name,None)
+            if module is not None:
+                module.requires_grad_(False)
+    if cfg.parallel_backend == 'ddp' and cfg.decoder_attention:
+        # SMP constructs attention1 on the final decoder block but calls it only
+        # when a skip exists. The final full-resolution block has no skip. Keep
+        # its state keys while freezing this unreachable branch for DDP.
+        if cfg.decoder == 'UnetPlusPlus':
+            model.decoder.blocks[f'x_0_{model.decoder.depth}'].attention1.requires_grad_(False)
+        elif cfg.decoder == 'Unet':
+            model.decoder.blocks[-1].attention1.requires_grad_(False)
+    return model if cfg.input_scale == 1 else NativeResolutionModel(model, cfg.input_scale)
+
+def probabilities(logits, head):
+    return logits.sigmoid() if head == 'sigmoid' else logits.softmax(dim=1)[:, 1:]
