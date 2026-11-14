@@ -34,7 +34,7 @@ def initialize_distributed(cfg):
         raise ValueError('MPS uses single-process training, not DDP')
     if device.type=='cuda':
         torch.cuda.set_device(int(os.environ['LOCAL_RANK']))
-    dist.init_process_group(backend='nccl' if device.type=='cuda' else 'gloo',timeout=timedelta(hours=2))
+    dist.init_process_group(backend='nccl' if device.type=='cuda' else 'gloo',timeout=timedelta(minutes=cfg.ddp_timeout_minutes))
     return True
 
 

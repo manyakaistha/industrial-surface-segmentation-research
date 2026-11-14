@@ -61,9 +61,11 @@ class PseudoLabels:
         threshold = int(np.ceil(round(cfg.pseudo_confidence*255, 6)))
         cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
         self.path = cache_dir/f'pseudo_{self.sha256[:16]}_c{threshold}.npy'
+        from src.training.distributed import distributed_active, distributed_rank
+        builder = distributed_rank() == 0   # under DDP only rank 0 writes; the others wait at the barrier below
         with np.load(source, allow_pickle=False) as z:
             self.image_ids = [str(v) for v in z['image_ids']]
-            if not self.path.exists():
+            if builder and not self.path.exists():
                 label, conf = z['label'], z['conf']
                 if label.dtype != np.uint8 or label.shape != (len(self.image_ids), HEIGHT, WIDTH) or conf.shape != label.shape:
                     raise ValueError('pseudo npz needs uint8 label/conf shaped (N,128,800)')
@@ -72,10 +74,15 @@ class PseudoLabels:
                     raise ValueError('pseudo labels must be 0..4 or 255')
                 if threshold > 0:
                     label[conf < threshold] = 255
-                # Atomic publish: concurrent DDP ranks write identical bytes to private temp files.
+                # Atomic publish (private temp file + rename): a crashed build never leaves a truncated cache.
                 tmp = cache_dir/f'{self.path.stem}.{os.getpid()}.tmp.npy'
                 np.save(tmp, label)
                 os.replace(tmp, self.path)
+        if distributed_active():
+            import torch.distributed as dist
+            dist.barrier()
+        if not self.path.exists():
+            raise FileNotFoundError(f'pseudo-label cache {self.path} missing after rank 0 built it (output_dir must be shared by all ranks)')
         if len(set(self.image_ids)) != len(self.image_ids):
             raise ValueError('duplicate pseudo image IDs')
         self._labels = None

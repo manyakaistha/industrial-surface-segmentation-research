@@ -10,6 +10,8 @@ import cv2
 import os
 import contextlib
 import shutil
+import sys
+import traceback
 import torch.distributed as dist
 from tqdm.auto import tqdm
 from src.config import Config
@@ -376,7 +378,7 @@ def train_fold(cfg,fold,records=None):
             raise ValueError('resume must use the checkpoint output directory')
         ckpt=torch.load(cfg.resume,map_location='cpu',weights_only=False)
         old=Config(**ckpt['config'])
-        runtime_keys={'data_root','folds_path','output_dir','device','workers','cache_images','max_minutes','resume','calibrate_only','calibration_workers','opencv_threads','wandb_mode','wandb_entity','wandb_project','folds','multi_gpu','prefetch_factor','persistent_workers','allow_tf32','parallel_backend','diagnostic_interval','calibrate_after_training','pseudo_labels'}
+        runtime_keys={'data_root','folds_path','output_dir','device','workers','cache_images','max_minutes','resume','calibrate_only','calibration_workers','opencv_threads','wandb_mode','wandb_entity','wandb_project','folds','multi_gpu','prefetch_factor','persistent_workers','allow_tf32','parallel_backend','diagnostic_interval','calibrate_after_training','pseudo_labels','ddp_timeout_minutes'}
         for key in cfg.snapshot().keys()-runtime_keys:
             if key == 'stream_validation':
                 continue
@@ -403,7 +405,8 @@ def train_fold(cfg,fold,records=None):
         raise ValueError('resume dataset/fold hash mismatch')
     metadata.update(batch_tuning_trials=batch_trials,cuda_devices_used=world if distributed_active() and device.type=='cuda' else len(model.device_ids) if isinstance(model,torch.nn.DataParallel) else int(device.type=='cuda'),distributed_world_size=world,local_batch_size=cfg.batch_size//world,local_batchnorm=True,effective_batch_size=cfg.batch_size*cfg.accumulation,optimizer_steps_per_epoch=math.ceil(len(train_loader)/cfg.accumulation),parameter_count=sum(p.numel() for p in model.parameters()),train_count=len(train_ds),val_count=len(val_ds),validation_is_full_fold=len(val_records)==sum(r['fold']==fold for r in records))
     if pseudo is not None:
-        metadata['pseudo_labels']=pseudo.metadata(cfg)|dict(pseudo_samples_per_epoch_per_rank=train_loader.sampler.extra)
+        # Not 'pseudo_labels': RunLogger merges cfg.snapshot() and metadata as keywords, so that key collided (rank-0-only TypeError).
+        metadata['pseudo_label_data']=pseudo.metadata(cfg)|dict(pseudo_samples_per_epoch_per_rank=train_loader.sampler.extra)
     if cfg.sampling == 'rare_sqrt':
         weights=sampling_weights(train_records,cfg).numpy()
         present=np.array([[bool(v.strip()) for v in r['rles']] for r in train_records])
@@ -530,6 +533,12 @@ def train_all(cfg):
             # Decompressed pseudo-label memmap (~300 MB) is rebuildable; keep it out of run outputs.
             shutil.rmtree(Path(cfg.output_dir)/'pseudo_cache',ignore_errors=True)
         return summaries
+    except BaseException:
+        if distributed_active():
+            # Print now: the caller's finally (destroy_process_group) can block while a peer rank waits in a
+            # collective, and the interpreter only prints the uncaught traceback after every finally has run.
+            print(f'[rank {distributed_rank()}] training failed:\n{traceback.format_exc()}',file=sys.stderr,flush=True)
+        raise
     finally:
         if owned:
             dist.destroy_process_group()
