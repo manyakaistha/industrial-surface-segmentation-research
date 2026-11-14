@@ -41,6 +41,7 @@ class Config:
     deterministic: bool = True
     multi_gpu: bool = False
     parallel_backend: str = 'data_parallel'
+    ddp_timeout_minutes: float = 30.0   # DDP process-group collective timeout (torch default for NCCL is 2 h)
     prefetch_factor: int = 2
     persistent_workers: bool = True
     allow_tf32: bool = False
@@ -96,6 +97,8 @@ class Config:
         return self.pseudo_fraction > 0
 
     def validate(self):
+        if self.ddp_timeout_minutes <= 0:
+            raise ValueError('ddp_timeout_minutes must be positive')
         if not 0 <= self.pseudo_fraction <= 0.9:
             raise ValueError('pseudo_fraction must be in [0, 0.9]')
         if self.pseudo_fraction > 0 and not self.pseudo_labels:
