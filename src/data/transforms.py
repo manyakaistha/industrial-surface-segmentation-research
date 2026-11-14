@@ -76,12 +76,12 @@ def crop_training_strip(image, mask, cfg):
     if width == image.shape[-1]:
         return image, mask
     start = np.random.randint(0, image.shape[-1]-width+1)
-    present = np.flatnonzero(mask.any(axis=(1, 2)))
+    present = np.flatnonzero((mask > 0).any(axis=(1, 2)))   # > 0: pseudo IGNORE (-1) is not a class
     if cfg.specialist_class >= 0:
         present = present[present == cfg.specialist_class]
     if len(present) and np.random.random() < cfg.positive_crop_probability:
         cls = np.random.choice(present)
-        columns = np.flatnonzero(mask[cls].any(axis=0))
+        columns = np.flatnonzero((mask[cls] > 0).any(axis=0))
         column = int(np.random.choice(columns))
         start = np.random.randint(max(0, column-width+1), min(column, image.shape[-1]-width)+1)
     return image[..., start:start+width], mask[..., start:start+width]

@@ -1,4 +1,5 @@
 import csv
+import os
 from pathlib import Path
 from collections import OrderedDict
 import cv2
@@ -38,25 +39,95 @@ def load_records(cfg):
         records.append(dict(image_id=r['image_id'], fold=int(r['fold']), rles=[label[c] for c in CLASSES]))
     return records
 
+IGNORE = -1.0   # mask sentinel: every class channel of an ignored pixel holds IGNORE
+
+def resolve_pseudo_path(cfg):
+    path = Path(cfg.pseudo_labels)
+    return path if path.is_absolute() else Path(cfg.data_root)/path
+
+class PseudoLabels:
+    """Teacher pseudo-labels for unlabeled test strips (scripts/make_pseudo_labels.py npz).
+
+    The npz is decompressed once into a uint8 (N,128,800) memmap cache (0=background, 1..4=class,
+    255=ignore, with conf/255 < pseudo_confidence folded into ignore). Workers reopen the memmap
+    lazily, so DataLoader workers (incl. spawn/DDP) never pickle the label array.
+    """
+    def __init__(self, cfg, cache_dir):
+        from src.utils.logging import sha256_file
+        source = resolve_pseudo_path(cfg)
+        if not source.is_file():
+            raise FileNotFoundError(f'pseudo_labels not found: {source}')
+        self.source, self.sha256 = source, sha256_file(source)
+        threshold = int(np.ceil(round(cfg.pseudo_confidence*255, 6)))
+        cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
+        self.path = cache_dir/f'pseudo_{self.sha256[:16]}_c{threshold}.npy'
+        with np.load(source, allow_pickle=False) as z:
+            self.image_ids = [str(v) for v in z['image_ids']]
+            if not self.path.exists():
+                label, conf = z['label'], z['conf']
+                if label.dtype != np.uint8 or label.shape != (len(self.image_ids), HEIGHT, WIDTH) or conf.shape != label.shape:
+                    raise ValueError('pseudo npz needs uint8 label/conf shaped (N,128,800)')
+                counts = np.bincount(label.ravel(), minlength=256)
+                if counts[5:255].any():
+                    raise ValueError('pseudo labels must be 0..4 or 255')
+                if threshold > 0:
+                    label[conf < threshold] = 255
+                # Atomic publish: concurrent DDP ranks write identical bytes to private temp files.
+                tmp = cache_dir/f'{self.path.stem}.{os.getpid()}.tmp.npy'
+                np.save(tmp, label)
+                os.replace(tmp, self.path)
+        if len(set(self.image_ids)) != len(self.image_ids):
+            raise ValueError('duplicate pseudo image IDs')
+        self._labels = None
+
+    def __len__(self):
+        return len(self.image_ids)
+
+    def __getstate__(self):
+        return {k: (None if k == '_labels' else v) for k, v in self.__dict__.items()}
+
+    def mask(self, index):
+        """(4,H,W) float32 one-hot with IGNORE in all channels of ignored pixels."""
+        if self._labels is None:
+            self._labels = np.load(self.path, mmap_mode='r')
+        label = np.asarray(self._labels[index])
+        mask = (label[None] == np.arange(1, 5, dtype=np.uint8)[:, None, None]).astype(np.float32)
+        mask[:, label == 255] = IGNORE
+        return mask
+
+    def metadata(self, cfg):
+        return dict(path=str(self.source), sha256=self.sha256, images=len(self), fraction=cfg.pseudo_fraction,
+                    confidence=cfg.pseudo_confidence, weight=cfg.pseudo_weight, cache=str(self.path))
+
 class SurfaceDataset(torch.utils.data.Dataset):
-    def __init__(self, records, cfg, training=False, test=False):
+    """Labelled records occupy indices [0, len(records)); with `pseudo`, indices len(records)+j
+    address pseudo sample j (test strip). __len__ stays the labelled count; only PseudoMixSampler
+    emits pseudo indices, so validation/inference never see them."""
+    def __init__(self, records, cfg, training=False, test=False, pseudo=None):
         self.records, self.cfg, self.training, self.test = records, cfg, training, test
+        self.pseudo = pseudo
         self.cache = OrderedDict()
 
     def __len__(self):
         return len(self.records)
 
     def raw_image(self, index):
+        if index >= len(self.records):
+            image_id = self.pseudo.image_ids[index-len(self.records)]
+            return self._read(image_id, 'test', 'test/'+image_id)
         image_id = self.records[index]['image_id']
-        if image_id in self.cache:
-            self.cache.move_to_end(image_id)
-            return self.cache[image_id].copy()
-        path = Path(self.cfg.data_root)/('test' if self.test else 'train')/(image_id+'.jpg')
+        return self._read(image_id, 'test' if self.test else 'train', image_id)
+
+    def _read(self, image_id, split, key):
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            return self.cache[key].copy()
+        path = Path(self.cfg.data_root)/split/(image_id+'.jpg')
         image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         if image is None or image.shape != (HEIGHT, WIDTH):
             raise ValueError(f'unreadable or wrong shape: {path}')
         if self.cfg.cache_images:
-            self.cache[image_id] = image.copy()
+            self.cache[key] = image.copy()
             if len(self.cache) > self.cfg.cache_images:
                 self.cache.popitem(last=False)
         return image
@@ -211,10 +282,15 @@ class SurfaceDataset(torch.utils.data.Dataset):
         return image, mask
 
     def __getitem__(self, index):
-        r = self.records[index]
+        pseudo = index >= len(self.records)
         image = self.raw_image(index)
         luminance = float(image.mean())
-        mask = np.zeros((4, HEIGHT, WIDTH), np.float32) if self.test else np.stack([rle_decode(v) for v in r['rles']]).astype(np.float32)
+        if pseudo:
+            image_id = self.pseudo.image_ids[index-len(self.records)]
+            mask = self.pseudo.mask(index-len(self.records))
+        else:
+            r = self.records[index]; image_id = r['image_id']
+            mask = np.zeros((4, HEIGHT, WIDTH), np.float32) if self.test else np.stack([rle_decode(v) for v in r['rles']]).astype(np.float32)
         if self.training:
             if np.random.random() < self.cfg.augmentation.get('copy_paste', 0):
                 image, mask = self.copy_paste(image, mask)
@@ -228,4 +304,8 @@ class SurfaceDataset(torch.utils.data.Dataset):
             x, mask = augment_image(image, mask, self.cfg)
         else:
             x = normalize_image(image, self.cfg)[None]
-        return dict(image=torch.from_numpy(np.ascontiguousarray(x)), mask=torch.from_numpy(mask.copy()), image_id=r['image_id'], luminance=luminance)
+        item = dict(image=torch.from_numpy(np.ascontiguousarray(x)), mask=torch.from_numpy(mask.copy()), image_id=image_id, luminance=luminance)
+        if self.pseudo is not None:
+            item['sample_weight'] = torch.tensor(self.cfg.pseudo_weight if pseudo else 1.0, dtype=torch.float32)
+            item['pseudo'] = torch.tensor(pseudo)
+        return item

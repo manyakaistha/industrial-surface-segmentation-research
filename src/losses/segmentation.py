@@ -4,17 +4,21 @@ from src.models.segmentation import probabilities
 from src.training.distributed import distributed_active, distributed_world
 import torch.distributed as dist
 
-def lovasz_softmax_per_image(probabilities, labels):
+def lovasz_softmax_per_image(probabilities, labels, valid=None, weights=None):
     """Mean per-image Lovasz extension over present classes, including background.
 
     Absent foreground classes are omitted here; the unchanged CE term still
     supervises every background pixel. Equal local batch sizes make DDP's mean
     gradient equal to the global per-image mean. Sort and loss use float32.
+    Optional `valid` (B,H,W) drops ignored pixels; `weights` (B,) scales each image.
     """
     image_losses = []
-    for probability, target in zip(probabilities.float(), labels):
+    for i, (probability, target) in enumerate(zip(probabilities.float(), labels)):
         flat = probability.flatten(1)
         target = target.flatten()
+        if valid is not None:
+            keep = valid[i].flatten()
+            flat, target = flat[:, keep], target[keep]
         class_losses = []
         for c in range(flat.shape[0]):
             foreground = (target == c).float()
@@ -28,7 +32,11 @@ def lovasz_softmax_per_image(probabilities, labels):
             gradient = 1-intersection/union.clamp_min(1)
             gradient = torch.cat((gradient[:1], gradient[1:]-gradient[:-1]))
             class_losses.append(torch.dot(errors, gradient))
-        image_losses.append(torch.stack(class_losses).mean())
+        if not class_losses:   # fully ignored image
+            image_losses.append(probability.sum()*0)
+            continue
+        loss = torch.stack(class_losses).mean()
+        image_losses.append(loss if weights is None else loss*weights[i])
     return torch.stack(image_losses).mean()
 
 class SegmentationLoss(torch.nn.Module):
@@ -37,7 +45,9 @@ class SegmentationLoss(torch.nn.Module):
         self.cfg = cfg
         self.register_buffer('weights', torch.tensor(cfg.pos_weight, dtype=torch.float32))
 
-    def forward(self, logits, target, distributed=True):
+    def forward(self, logits, target, distributed=True, sample_weight=None):
+        if sample_weight is not None:
+            return self.masked_forward(logits, target, sample_weight, distributed)
         z, y = logits.float(), target.float()
         c = self.cfg.specialist_class
         if c >= 0:
@@ -96,6 +106,71 @@ class SegmentationLoss(torch.nn.Module):
             # Pair-level presence: soft max (top-k mean) of each class map vs GT pair presence; targets empty-pair FPs and misses.
             q = p.flatten(2).topk(min(self.cfg.presence_topk, p[0, 0].numel()), dim=2).values.mean(2).clamp(1e-6, 1-1e-6)
             presence = F.binary_cross_entropy(q.float(), present)
+            total = total+self.cfg.presence_weight*presence
+        parts = dict(total=total.detach(), bce=bce.detach(), dice=dice_loss.detach())
+        if presence is not None:
+            parts['presence'] = presence.detach()
+        if self.cfg.overlap_loss == 'lovasz_softmax':
+            parts['lovasz'] = overlap.detach()
+        for c, suffix in enumerate('abcd'):
+            parts[f'bce_{suffix}'] = per_bce[c].detach()
+            parts[f'dice_{suffix}'] = per_dice[c].detach()
+        return total, parts
+
+    def masked_forward(self, logits, target, sample_weight, distributed=True):
+        """Generalist loss with ignore pixels and per-sample weights (pseudo-label batches).
+
+        Ignored pixels carry a negative value in every class channel (dataset IGNORE). They are
+        removed from CE/BCE numerator and denominator (mean over valid pixels), from dice
+        intersection/prediction/area sums, from Lovasz, and from the presence top-k. Sample
+        weights multiply each image's contribution; denominators (valid-pixel count, positive
+        pair counts) are unweighted, so weight 1 and no ignored pixels reproduce forward().
+        """
+        if self.cfg.specialist_class >= 0:
+            raise ValueError('ignore/sample-weight loss supports generalist models only')
+        z, raw = logits.float(), target.float()
+        w = sample_weight.to(z.device, torch.float32)
+        valid = (raw >= 0).all(1)
+        vf = valid.float()
+        y = raw.clamp_min(0)*vf[:, None]
+        pixel_weight = vf*w[:, None, None]
+        denominator = vf.sum().clamp_min(1)
+        if self.cfg.head == 'sigmoid':
+            dense = F.binary_cross_entropy_with_logits(z, y, pos_weight=self.weights[None, :, None, None], reduction='none')
+            per_bce = (dense*pixel_weight[:, None]).sum((0, 2, 3))/denominator
+            bce = per_bce.mean()
+        else:
+            if torch.any(y.sum(1) > 1):
+                raise ValueError('softmax requires disjoint labels')
+            labels = torch.where(y.sum(1) > 0, y.argmax(1)+1, 0)
+            dense = F.cross_entropy(z, labels, weight=torch.cat((self.weights.new_ones(1), self.weights)), reduction='none')*pixel_weight
+            bce = dense.sum()/denominator
+            per_bce = torch.stack([(dense*(labels == c+1)).sum()/denominator for c in range(4)])
+        p = probabilities(z, self.cfg.head)*vf[:, None]
+        area = y.sum((2, 3))
+        dice = 1-(2*(p*y).sum((2, 3))+1e-6)/(p.sum((2, 3))+area+1e-6)
+        present = (area > 0).float()
+        counts = present.sum(0)
+        world = distributed_world() if distributed and distributed_active() else 1
+        if world > 1:
+            counts = counts.clone()
+            dist.all_reduce(counts)
+        numerators = (dice*present*w[:, None]).sum(0)*world
+        per_dice = numerators/counts.clamp_min(1)
+        if self.cfg.dice_reduction == 'class_balanced':
+            active = (counts > 0).float()
+            dice_loss = (per_dice*active).sum()/active.sum().clamp_min(1)
+        else:
+            dice_loss = numerators.sum()/counts.sum().clamp_min(1)
+        overlap = lovasz_softmax_per_image(z.softmax(1), labels, valid, w) if self.cfg.overlap_loss == 'lovasz_softmax' else dice_loss
+        total = self.cfg.bce_weight*bce+self.cfg.dice_weight*overlap
+        presence = None
+        if self.cfg.presence_weight > 0:
+            q = p.flatten(2).topk(min(self.cfg.presence_topk, p[0, 0].numel()), dim=2).values.mean(2).clamp(1e-6, 1-1e-6)
+            # Absent class in an image with ignored pixels: presence unknown, so the pair is skipped.
+            known = ((present > 0) | valid.flatten(1).all(1)[:, None]).float()
+            pairs = F.binary_cross_entropy(q.float(), present, reduction='none')*known*w[:, None]
+            presence = pairs.sum()/known.sum().clamp_min(1)
             total = total+self.cfg.presence_weight*presence
         parts = dict(total=total.detach(), bce=bce.detach(), dice=dice_loss.detach())
         if presence is not None:

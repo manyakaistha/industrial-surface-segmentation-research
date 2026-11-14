@@ -1,4 +1,5 @@
 import csv
+import numpy as np
 import torch
 from src.config import CLASSES
 
@@ -58,3 +59,37 @@ def select_records(records, fold, training, limit=0):
 
 def fixed_canaries(records):
     return {CLASSES[c]: next((i for i,r in enumerate(records) if r['rles'][c].strip()), None) for c in range(4)}
+
+class PseudoMixSampler(torch.utils.data.Sampler):
+    """Labelled draws from `base` (the unchanged existing sampler) plus pseudo draws.
+
+    Adds round(n*f/(1-f)) pseudo indices (len(labelled)+j) so pseudo samples are fraction f of
+    the epoch while the labelled stream is exactly what `base` would yield. Pseudo indices are a
+    uniform permutation of the pseudo set (cycled if needed), randomly interleaved, from a
+    private generator seeded by (seed, epoch, rank) -- the base sampler/loader RNG is untouched.
+    """
+    def __init__(self, base, labelled, pseudo, fraction, seed, rank=0):
+        self.base, self.labelled, self.pseudo, self.fraction = base, labelled, pseudo, fraction
+        self.seed, self.rank, self.epoch = seed, rank, 0
+        self.extra = round(len(base)*fraction/(1-fraction))
+
+    def set_epoch(self, epoch):
+        self.epoch = epoch
+        if hasattr(self.base, 'set_epoch'):
+            self.base.set_epoch(epoch)
+
+    def __len__(self):
+        return len(self.base)+self.extra
+
+    def __iter__(self):
+        labelled = list(self.base)
+        generator = torch.Generator().manual_seed(hash_seed(self.seed, self.epoch, self.rank))
+        reps = -(-self.extra//self.pseudo)
+        pseudo = torch.cat([torch.randperm(self.pseudo, generator=generator) for _ in range(reps)])[:self.extra]+self.labelled if reps else torch.zeros(0, dtype=torch.long)
+        is_pseudo = torch.zeros(len(labelled)+self.extra, dtype=torch.bool)
+        is_pseudo[torch.randperm(len(is_pseudo), generator=generator)[:self.extra]] = True
+        labelled_iter, pseudo_iter = iter(labelled), iter(pseudo.tolist())
+        return iter([next(pseudo_iter) if flag else next(labelled_iter) for flag in is_pseudo.tolist()])
+
+def hash_seed(*values):
+    return int(np.random.SeedSequence([int(v) for v in values]+[7919]).generate_state(1)[0])

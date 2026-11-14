@@ -9,11 +9,12 @@ import torch
 import cv2
 import os
 import contextlib
+import shutil
 import torch.distributed as dist
 from tqdm.auto import tqdm
 from src.config import Config
-from src.data.dataset import SurfaceDataset, load_records
-from src.data.sampler import select_records, fixed_canaries, sampling_weights, DistributedWeightedSampler
+from src.data.dataset import SurfaceDataset, load_records, PseudoLabels
+from src.data.sampler import select_records, fixed_canaries, sampling_weights, DistributedWeightedSampler, PseudoMixSampler
 from src.training.distributed import distributed_active, distributed_rank, distributed_world, initialize_distributed, broadcast_main, collect_rank_values, reduce_training_logs
 from src.models.segmentation import build_model, probabilities
 from src.losses.segmentation import SegmentationLoss
@@ -41,8 +42,17 @@ def make_loader(dataset,cfg,training=False):
             sampler=torch.utils.data.DistributedSampler(dataset,num_replicas=world,rank=distributed_rank(),seed=cfg.seed,shuffle=True,drop_last=False)
     elif training and cfg.sampling == 'rare_sqrt':
         sampler = torch.utils.data.WeightedRandomSampler(sampling_weights(dataset.records,cfg), len(dataset), replacement=True, generator=generator)
+    if training and getattr(dataset,'pseudo',None) is not None:
+        # Labelled stream exactly as above (RandomSampler == DataLoader shuffle with this generator).
+        base=sampler if sampler is not None else torch.utils.data.RandomSampler(dataset,generator=generator)
+        sampler=PseudoMixSampler(base,len(dataset),len(dataset.pseudo),cfg.pseudo_fraction,cfg.seed,distributed_rank())
     local_batch=cfg.batch_size//world if training else cfg.batch_size
     return torch.utils.data.DataLoader(dataset,batch_size=local_batch,shuffle=training and sampler is None,sampler=sampler,worker_init_fn=seed_worker,generator=generator,drop_last=False,**options)
+
+def training_dataset(cfg,train_records):
+    """Validation never sees pseudo samples: only the training dataset receives them (pseudo_fraction > 0)."""
+    pseudo=PseudoLabels(cfg,Path(cfg.output_dir)/'pseudo_cache') if cfg.pseudo_enabled else None
+    return SurfaceDataset(train_records,cfg,training=True,pseudo=pseudo)
 
 def unwrapped_model(model):
     return model.module if isinstance(model,(torch.nn.DataParallel,torch.nn.parallel.DistributedDataParallel)) else model
@@ -141,8 +151,14 @@ def train_epoch(model,loader,criterion,optimizer,scaler,device,cfg,description="
     progress=tqdm(loader,desc=description,unit="batch",dynamic_ncols=True,mininterval=1.0,disable=distributed_rank()!=0)
     for step,batch in enumerate(progress):
         x,y=mixed_training_batch(batch['image'],batch['mask'],cfg,epoch,step,distributed_rank())
-        exposure={'crop_fraction':float(x.shape[-1]!=800),'clean_fraction':float((y.sum((1,2,3))==0).float().mean())}
-        exposure.update({f'positive_fraction_{c}':float(y[:,i].any(2).any(1).float().mean()) for i,c in enumerate('abcd')})
+        weight=batch.get('sample_weight')   # present only with pseudo labels enabled
+        visible=y if weight is None else y.clamp_min(0)
+        exposure={'crop_fraction':float(x.shape[-1]!=800),'clean_fraction':float((visible.sum((1,2,3))==0).float().mean())}
+        exposure.update({f'positive_fraction_{c}':float(visible[:,i].any(2).any(1).float().mean()) for i,c in enumerate('abcd')})
+        if weight is not None:
+            exposure['pseudo_fraction']=float(batch['pseudo'].float().mean())
+            exposure['ignored_pixel_fraction']=float((y<0).any(1).float().mean())
+            weight=weight.to(device,non_blocking=device.type=='cuda')
         x,y=x.to(device,non_blocking=device.type=='cuda'),y.to(device,non_blocking=device.type=='cuda')
         # Last accumulation group may be shorter than accumulation.
         group_size=min(cfg.accumulation,len(loader)-(step//cfg.accumulation)*cfg.accumulation)
@@ -150,7 +166,7 @@ def train_epoch(model,loader,criterion,optimizer,scaler,device,cfg,description="
         sync_context=model.no_sync() if isinstance(model,torch.nn.parallel.DistributedDataParallel) and not update else contextlib.nullcontext()
         with sync_context:
             with torch.autocast(device_type=device.type,enabled=amp):
-                loss,parts=criterion(model(x),y)
+                loss,parts=criterion(model(x),y) if weight is None else criterion(model(x),y,sample_weight=weight)
             if numerical_guard and not ranks_agree_finite(torch.isfinite(loss.detach()),device):
                 raise FloatingPointError(f'Nonfinite loss before backward: epoch={epoch+1}, batch={step+1}')
             scaler.scale(loss/group_size).backward()
@@ -335,10 +351,13 @@ def train_fold(cfg,fold,records=None):
     # Prevent stale score mixing/accidental overwrite; resume explicitly.
     if (out/'best.pt').exists() and not cfg.resume:
         raise FileExistsError(f'{out}/best.pt exists; use a new output_dir or --resume')
-    train_ds=SurfaceDataset(train_records,cfg,training=True)
+    train_ds=training_dataset(cfg,train_records)
+    pseudo=getattr(train_ds,'pseudo',None)
     val_ds=SurfaceDataset(val_records,cfg)
     train_loader,val_loader=make_loader(train_ds,cfg,True),make_loader(val_ds,cfg)
     print(f"Fold {fold}: device={device}, head={cfg.head}, train={len(train_ds)}, validation={len(val_ds)}, epochs={cfg.epochs}, batch_size={cfg.batch_size}",flush=True)
+    if pseudo is not None and main:
+        print(f"Pseudo labels: {len(pseudo)} test strips from {pseudo.source}; +{train_loader.sampler.extra} pseudo samples/epoch/rank (fraction={cfg.pseudo_fraction}, confidence={cfg.pseudo_confidence}, weight={cfg.pseudo_weight})",flush=True)
     print("Loading model and encoder weights...",flush=True)
     model=build_model(cfg,pretrained=main and not bool(cfg.resume or cfg.init_checkpoint)).to(device)
     initialization=initialize_from_checkpoint(model,cfg,fold,records) if cfg.init_checkpoint else None
@@ -357,7 +376,7 @@ def train_fold(cfg,fold,records=None):
             raise ValueError('resume must use the checkpoint output directory')
         ckpt=torch.load(cfg.resume,map_location='cpu',weights_only=False)
         old=Config(**ckpt['config'])
-        runtime_keys={'data_root','folds_path','output_dir','device','workers','cache_images','max_minutes','resume','calibrate_only','calibration_workers','opencv_threads','wandb_mode','wandb_entity','wandb_project','folds','multi_gpu','prefetch_factor','persistent_workers','allow_tf32','parallel_backend','diagnostic_interval','calibrate_after_training'}
+        runtime_keys={'data_root','folds_path','output_dir','device','workers','cache_images','max_minutes','resume','calibrate_only','calibration_workers','opencv_threads','wandb_mode','wandb_entity','wandb_project','folds','multi_gpu','prefetch_factor','persistent_workers','allow_tf32','parallel_backend','diagnostic_interval','calibrate_after_training','pseudo_labels'}
         for key in cfg.snapshot().keys()-runtime_keys:
             if key == 'stream_validation':
                 continue
@@ -383,6 +402,8 @@ def train_fold(cfg,fold,records=None):
     if cfg.resume and metadata['dataset_hashes']!=ckpt['metadata']['dataset_hashes']:
         raise ValueError('resume dataset/fold hash mismatch')
     metadata.update(batch_tuning_trials=batch_trials,cuda_devices_used=world if distributed_active() and device.type=='cuda' else len(model.device_ids) if isinstance(model,torch.nn.DataParallel) else int(device.type=='cuda'),distributed_world_size=world,local_batch_size=cfg.batch_size//world,local_batchnorm=True,effective_batch_size=cfg.batch_size*cfg.accumulation,optimizer_steps_per_epoch=math.ceil(len(train_loader)/cfg.accumulation),parameter_count=sum(p.numel() for p in model.parameters()),train_count=len(train_ds),val_count=len(val_ds),validation_is_full_fold=len(val_records)==sum(r['fold']==fold for r in records))
+    if pseudo is not None:
+        metadata['pseudo_labels']=pseudo.metadata(cfg)|dict(pseudo_samples_per_epoch_per_rank=train_loader.sampler.extra)
     if cfg.sampling == 'rare_sqrt':
         weights=sampling_weights(train_records,cfg).numpy()
         present=np.array([[bool(v.strip()) for v in r['rles']] for r in train_records])
@@ -505,6 +526,9 @@ def train_all(cfg):
             logger=RunLogger(cfg,run_metadata(cfg,records,select_device(cfg.device)),'cv',Path(cfg.output_dir)/'cv')
             logger.finish(result)
         broadcast_main(True)
+        if cfg.pseudo_enabled and distributed_rank()==0:
+            # Decompressed pseudo-label memmap (~300 MB) is rebuildable; keep it out of run outputs.
+            shutil.rmtree(Path(cfg.output_dir)/'pseudo_cache',ignore_errors=True)
         return summaries
     finally:
         if owned:

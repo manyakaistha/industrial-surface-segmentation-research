@@ -85,8 +85,25 @@ class Config:
     mixed_crop_width: int = 384
     mixed_crop_batches: bool = False
     positive_crop_probability: float = 0.0
+    # Transductive self-training on unlabeled test strips (off unless pseudo_fraction > 0).
+    pseudo_labels: str = ''          # npz from scripts/make_pseudo_labels.py; absolute or relative to data_root
+    pseudo_fraction: float = 0.0     # share of each training epoch drawn uniformly from the pseudo set
+    pseudo_confidence: float = 0.0   # pixels with conf/255 below this become ignore
+    pseudo_weight: float = 1.0       # loss multiplier for pseudo samples
+
+    @property
+    def pseudo_enabled(self):
+        return self.pseudo_fraction > 0
 
     def validate(self):
+        if not 0 <= self.pseudo_fraction <= 0.9:
+            raise ValueError('pseudo_fraction must be in [0, 0.9]')
+        if self.pseudo_fraction > 0 and not self.pseudo_labels:
+            raise ValueError('pseudo_fraction > 0 requires pseudo_labels')
+        if not 0 <= self.pseudo_confidence <= 1 or self.pseudo_weight <= 0:
+            raise ValueError('pseudo_confidence must be in [0,1] and pseudo_weight positive')
+        if self.pseudo_fraction > 0 and self.specialist_class != -1:
+            raise ValueError('pseudo labels require a generalist model (specialist_class=-1)')
         if self.mixed_crop_batches and (self.training_crop_width != 800 or self.positive_crop_probability != 0):
             raise ValueError('mixed crops require full-strip dataset transforms and uniform offsets')
         if self.mixed_crop_width < 32 or self.mixed_crop_width >= 800 or self.mixed_crop_width % 32:
