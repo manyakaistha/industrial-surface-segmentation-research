@@ -103,8 +103,8 @@ class Config:
             raise ValueError("invalid DeepLab stride/atrous rates")
         if self.specialist_class not in (-1, 0, 1, 2, 3):
             raise ValueError("specialist_class must be -1 or 0..3")
-        if self.training_crop_width not in (400, 800):
-            raise ValueError('training_crop_width must be 400 or 800 (no geometric distortion)')
+        if self.training_crop_width not in (384, 400, 800):
+            raise ValueError('training_crop_width must be 384, 400 or 800 (no geometric distortion)')
         if not 0 <= self.positive_crop_probability <= 1:
             raise ValueError('positive_crop_probability must be in [0,1]')
         if self.resume and self.init_checkpoint:
@@ -115,8 +115,8 @@ class Config:
             raise ValueError('parallel_backend must be data_parallel or ddp')
         if self.head not in ('sigmoid', 'softmax'):
             raise ValueError('head must be sigmoid or softmax')
-        if self.input_scale not in (1, 2) or self.decoder_attention not in ('', 'scse'):
-            raise ValueError('input_scale must be 1 or 2; decoder_attention must be empty or scse')
+        if self.input_scale not in (1, 2, 3, 4) or self.decoder_attention not in ('', 'scse'):
+            raise ValueError('input_scale must be 1-4; decoder_attention must be empty or scse')
         if self.decoder_attention and self.decoder not in ('Unet', 'UnetPlusPlus'):
             raise ValueError('decoder attention requires Unet or UnetPlusPlus')
         if self.dice_reduction not in ('positive_pairs', 'class_balanced'):

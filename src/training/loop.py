@@ -305,7 +305,7 @@ def initialize_from_checkpoint(model, cfg, fold, records):
     if source['metadata']['dataset_hashes']!=metadata['dataset_hashes']:
         raise ValueError('initialization checkpoint dataset/canonical-fold hashes differ')
     weights=source['model']
-    if old.input_scale==2:
+    if old.input_scale!=1:
         weights={k.removeprefix('model.'):v for k,v in weights.items()}
     base=model.model if isinstance(model,NativeResolutionModel) else model
     if cfg.init_checkpoint_mode == 'encoder':
