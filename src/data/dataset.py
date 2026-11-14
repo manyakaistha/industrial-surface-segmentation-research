@@ -99,6 +99,117 @@ class SurfaceDataset(torch.utils.data.Dataset):
         mask = mask.copy(); mask[:, placed] = 0; mask[c, placed] = 1
         return image, mask
 
+    # ---- rect_paste: simulator of the "other"-source compositing (reports/PASTE_GENERATOR_20261114.md) ----
+    RECT_LOG_GAIN_SD = 0.2      # contrast: sd of log std-ratio between two copies is .23 (per copy ~.16)
+    RECT_OFFSET_SD = 14.0       # brightness follows the target background (r=.83); per-copy residual ~14 grey levels
+    RECT_MIN_AREA = 30
+
+    def _rect_donors(self):
+        """Donor bank built once per worker from THIS dataset's records only (training split => no val leakage).
+        Each entry: (record index, class, x, y, w, h) of one 8-connected GT component."""
+        if hasattr(self, '_rect_bank'):
+            return self._rect_bank
+        policy = self.cfg.augmentation
+        allowed = None
+        if policy.get('rect_paste_source', 'other') == 'other':
+            path = Path(policy.get('rect_paste_membership', 'reports/source_membership.csv'))
+            if not path.exists():
+                raise FileNotFoundError(f'rect_paste_source=other needs {path} (or use rect_paste_source=all)')
+            allowed = {row['image_id'] for row in read_rows(path) if row['source'] == 'other'}
+        bank = {c: [] for c in range(4)}
+        clean = []
+        for i, r in enumerate(self.records):
+            if allowed is not None and r['image_id'] not in allowed:
+                continue
+            if not any(v.strip() for v in r['rles']):
+                clean.append(i)
+            for c, rle in enumerate(r['rles']):
+                if not rle.strip():
+                    continue
+                n, _, stats, _ = cv2.connectedComponentsWithStats(rle_decode(rle), connectivity=8)
+                for x, y, w, h, area in stats[1:]:
+                    if area >= self.RECT_MIN_AREA and w <= WIDTH-16:
+                        bank[c].append((i, c, int(x), int(y), int(w), int(h)))
+        counts = np.array([len(bank[c]) for c in range(4)], float)
+        weights = np.where(counts > 0, counts**policy.get('rect_paste_class_power', 0.5), 0)
+        self._rect_bank = (bank, weights/weights.sum() if weights.sum() else weights, clean)
+        return self._rect_bank
+
+    def _rect_patch(self, index):
+        """Cut one donor rectangle: component bbox + measured margins. Returns patch, labels (4,h,w), alpha."""
+        policy = self.cfg.augmentation
+        bank, probs, _ = self._rect_donors()
+        if not probs.sum():
+            return None
+        c = int(np.random.choice(4, p=probs))
+        d, c, x, y, w, h = bank[c][np.random.randint(len(bank[c]))]
+        if d == index:
+            return None
+        margin = [0 if np.random.random() < .5 else np.random.randint(1, 9) for _ in range(4)]
+        x0, y0 = max(0, x-margin[0]), max(0, y-margin[1])
+        x1, y1 = min(WIDTH, x+w+margin[2]), min(HEIGHT, y+h+margin[3])
+        full = self.raw_image(d)
+        donor = full[y0:y1, x0:x1]
+        if (donor <= 12).mean() > .05:    # never carry black off-strip margin
+            return None
+        full_labels = np.stack([rle_decode(v) for v in self.records[d]['rles']])
+        labels = full_labels[:, y0:y1, x0:x1].astype(np.float32)
+        alpha = np.ones(donor.shape, np.float32)
+        if np.random.random() < policy.get('rect_paste_halo', 0.7):
+            # footprint = labels + a 3-7 px feathered halo, cut hard by the rectangle
+            outside = cv2.distanceTransform((labels.max(0) == 0).astype(np.uint8), cv2.DIST_L2, 5)
+            radius, feather = np.random.uniform(2, 6), np.random.uniform(2, 5)
+            alpha = np.clip((radius+feather-outside)/feather, 0, 1).astype(np.float32)
+        patch = donor.astype(np.float32)
+        # donor's local background level: unlabelled steel in an 8-px ring around the rectangle
+        ring = np.zeros((HEIGHT, WIDTH), bool)
+        ring[max(0, y0-8):y1+8, max(0, x0-8):x1+8] = True
+        ring[y0:y1, x0:x1] = False
+        ring &= (full_labels.max(0) == 0) & (full > 12)
+        inside = (labels.max(0) == 0) & (alpha > 0)
+        reference = float(full[ring].mean()) if ring.sum() >= 20 else float(patch[inside].mean()) if inside.sum() >= 20 else float(patch.mean())
+        gain = float(np.exp(np.random.normal(0, self.RECT_LOG_GAIN_SD)))
+        # brightness is re-anchored to the target background at paste time (see rect_paste)
+        patch = gain*(patch-reference)
+        if np.random.random() < .5:
+            patch, labels, alpha = patch[:, ::-1], labels[:, :, ::-1], alpha[:, ::-1]
+        if np.random.random() < .5:
+            patch, labels, alpha = patch[::-1], labels[:, ::-1], alpha[::-1]
+        return patch, labels, alpha, d
+
+    def rect_paste(self, image, mask, index=-1):
+        """Paste 1..rect_paste_max donor rectangles with hard borders onto steel, away from existing defects.
+        Inside each footprint the target labels become the donor's labels (all classes; zeros = background)."""
+        policy = self.cfg.augmentation
+        image, mask = image.copy(), mask.copy()
+        busy = cv2.dilate(mask.max(0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        donors = []
+        for _ in range(np.random.randint(1, int(policy.get('rect_paste_max', 2))+1)):
+            for _ in range(6):
+                cut = self._rect_patch(index)
+                if cut is not None:
+                    break
+            else:
+                continue
+            patch, labels, alpha, d = cut
+            h, w = patch.shape
+            for _ in range(20):
+                ty, tx = np.random.randint(0, HEIGHT-h+1), np.random.randint(0, WIDTH-w+1)
+                region = image[ty:ty+h, tx:tx+w]
+                if (region > 12).mean() > .98 and not busy[ty:ty+h, tx:tx+w].any():
+                    break
+            else:
+                continue
+            level = float(region.mean())+float(np.clip(np.random.normal(0, self.RECT_OFFSET_SD), -40, 40))
+            pasted = np.clip(patch+level, 0, 255)
+            image[ty:ty+h, tx:tx+w] = np.rint(alpha*pasted+(1-alpha)*region).astype(np.uint8)
+            take = alpha >= .5
+            mask[:, ty:ty+h, tx:tx+w][:, take] = labels[:, take]
+            busy[max(0, ty-4):ty+h+4, max(0, tx-4):tx+w+4] = True
+            donors.append(d)
+        self.last_rect_donors = donors
+        return image, mask
+
     def __getitem__(self, index):
         r = self.records[index]
         image = self.raw_image(index)
@@ -107,6 +218,13 @@ class SurfaceDataset(torch.utils.data.Dataset):
         if self.training:
             if np.random.random() < self.cfg.augmentation.get('copy_paste', 0):
                 image, mask = self.copy_paste(image, mask)
+            rect = self.cfg.augmentation.get('rect_paste', 0)
+            if rect > 0 and np.random.random() < rect:   # no RNG draw when off: existing configs unchanged
+                clean = self._rect_donors()[2]
+                if clean and np.random.random() < self.cfg.augmentation.get('rect_paste_clean_bg', 0):
+                    # test-like composite: paste onto a clean "other"-source strip of this split instead
+                    image, mask = self.raw_image(int(np.random.choice(clean))), np.zeros((4, HEIGHT, WIDTH), np.float32)
+                image, mask = self.rect_paste(image, mask, index)
             x, mask = augment_image(image, mask, self.cfg)
         else:
             x = normalize_image(image, self.cfg)[None]
