@@ -24,6 +24,8 @@ def augment_image(image, mask, cfg):
     if np.random.random() < policy.get('vflip', 0):
         image, mask = image[::-1], mask[:, ::-1, :]
     image, mask = shift_texture(image, mask, policy)
+    if policy.get('spectral_bands', 0) > 0 and np.random.random() < policy['spectral_bands']:
+        image = perturb_spectral_bands(image)
     if np.random.random() < policy.get('gamma', 0):
         image = ((image.astype(np.float32)/255)**np.random.uniform(0.85, 1.15)*255).astype(np.uint8)
     x = normalize_image(image, cfg)
@@ -50,6 +52,32 @@ def shift_texture(image, mask, policy):
         x = image.astype(np.float32)+np.random.normal(0, np.random.uniform(2, 10), image.shape)
         image = np.clip(x, 0, 255).astype(np.uint8)
     return image, mask
+
+
+def perturb_spectral_bands(image, strength=0.15):
+    """Bounded phase-preserving radial/directional FFT gains, training only.
+
+    No donor images or test data. Reflect padding reduces periodic edge artifacts;
+    DC is preserved. Phase preservation alone is not proof of label preservation.
+    """
+    if strength == 0:
+        return image.copy()
+    if not 0 <= strength <= .25:
+        raise ValueError('spectral strength must be in [0, .25]')
+    h, w = image.shape
+    padded = np.pad(image.astype(np.float32), ((16, 16), (32, 32)), mode='reflect')
+    fy = np.fft.fftfreq(padded.shape[0])[:, None]
+    fx = np.fft.rfftfreq(padded.shape[1])[None, :]
+    radius = np.sqrt(fy**2 + fx**2)
+    # Smooth envelopes avoid hard frequency cutoffs and associated ringing.
+    mid = np.exp(-((radius-.16)/.10)**2)
+    high = 1-np.exp(-(radius/.28)**4)
+    direction = (fx**2-fy**2)/(fx**2+fy**2+1e-8)
+    g = np.random.uniform(-strength, strength, 3)
+    gain = np.clip(1+g[0]*mid+g[1]*high+g[2]*high*direction, 1-strength, 1+strength)
+    gain[0, 0] = 1
+    out = np.fft.irfft2(np.fft.rfft2(padded)*gain, s=padded.shape)
+    return np.rint(np.clip(out[16:16+h, 32:32+w], 0, 255)).astype(np.uint8)
 
 
 def zoom_strip(image, mask, scale):

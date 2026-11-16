@@ -23,6 +23,8 @@ class Config:
     encoder_output_stride: int = 16
     decoder_atrous_rates: list = field(default_factory=lambda: [12, 24, 36])
     input_scale: int = 1
+    detail_basis: str = 'spatial'
+    detail_width: int = 32
     epochs: int = 30
     batch_size: int = 8
     workers: int = 0
@@ -115,8 +117,14 @@ class Config:
             raise ValueError('overlap_loss must be dice or lovasz_softmax')
         if self.overlap_loss == 'lovasz_softmax' and (self.head != 'softmax' or self.specialist_class != -1):
             raise ValueError('lovasz_softmax requires a generalist softmax head')
-        if self.init_checkpoint_mode not in ('full', 'encoder'):
-            raise ValueError('init_checkpoint_mode must be full or encoder')
+        if self.init_checkpoint_mode not in ('full', 'encoder', 'detail_parent'):
+            raise ValueError('init_checkpoint_mode must be full, encoder or detail_parent')
+        if self.detail_basis not in ('spatial', 'haar') or self.detail_width < 8:
+            raise ValueError('detail_basis must be spatial/haar and detail_width >= 8')
+        if self.decoder == 'DetailSegformer' and (self.head != 'softmax' or self.specialist_class != -1 or self.input_scale != 2 or not self.encoder.startswith('mit_')):
+            raise ValueError('DetailSegformer requires a generalist MiT 2x softmax parent')
+        if self.init_checkpoint_mode == 'detail_parent' and self.decoder != 'DetailSegformer':
+            raise ValueError('detail_parent initialization requires DetailSegformer')
         if self.encoder_lr_scale <= 0:
             raise ValueError('encoder_lr_scale must be positive')
         if self.encoder_output_stride not in (8, 16) or len(self.decoder_atrous_rates)!=3 or any(not isinstance(v,int) or v<1 for v in self.decoder_atrous_rates):

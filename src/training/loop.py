@@ -313,7 +313,12 @@ def initialize_from_checkpoint(model, cfg, fold, records):
     if source['fold']!=fold:
         raise ValueError('initialization checkpoint trained on the requested held-out fold')
     old=Config(**source['config']).validate()
-    keys = ('encoder','clahe','std_floor','input_scale') if cfg.init_checkpoint_mode == 'encoder' else ('encoder','decoder','decoder_channels','decoder_attention','head','clahe','std_floor','encoder_output_stride','decoder_atrous_rates')
+    detail_parent = cfg.init_checkpoint_mode == 'detail_parent'
+    if detail_parent and (cfg.decoder != 'DetailSegformer' or old.decoder != 'Segformer' or old.specialist_class != -1):
+        raise ValueError('detail initialization requires a generalist spatial Segformer parent')
+    keys = ('encoder','clahe','std_floor','input_scale') if cfg.init_checkpoint_mode == 'encoder' else (
+        ('encoder','decoder_channels','decoder_attention','head','clahe','std_floor','norm_steel_only','input_scale','encoder_output_stride','decoder_atrous_rates')
+        if detail_parent else ('encoder','decoder','decoder_channels','decoder_attention','head','clahe','std_floor','encoder_output_stride','decoder_atrous_rates'))
     if cfg.init_checkpoint_mode == 'encoder' and old.specialist_class != -1:
         raise ValueError('encoder initialization requires a generalist parent')
     for key in keys:
@@ -323,10 +328,16 @@ def initialize_from_checkpoint(model, cfg, fold, records):
     if source['metadata']['dataset_hashes']!=metadata['dataset_hashes']:
         raise ValueError('initialization checkpoint dataset/canonical-fold hashes differ')
     weights=source['model']
-    if old.input_scale!=1:
+    if detail_parent:
+        model.parent.load_state_dict(weights,strict=True)
+        if any(p.requires_grad for p in model.parent.parameters()):
+            raise ValueError('detail parent must remain frozen')
+    elif old.input_scale!=1:
         weights={k.removeprefix('model.'):v for k,v in weights.items()}
     base=model.model if isinstance(model,NativeResolutionModel) else model
-    if cfg.init_checkpoint_mode == 'encoder':
+    if detail_parent:
+        pass  # Parent wrapper keeps its native-resolution state-key prefix.
+    elif cfg.init_checkpoint_mode == 'encoder':
         # SMP MiT overrides load_state_dict without a strict keyword. Use the
         # base implementation for exact keys from our own encoder state dict.
         torch.nn.Module.load_state_dict(base.encoder,{k.removeprefix('encoder.'):v for k,v in weights.items() if k.startswith('encoder.')},strict=True)
@@ -427,7 +438,7 @@ def train_fold(cfg,fold,records=None):
             if main:
                 print(f"\nFold {fold} | epoch {epoch+1}/{cfg.epochs}",flush=True)
             epoch_start=time.perf_counter()
-            logs=train_epoch(model,train_loader,criterion,optimizer,scaler,device,cfg,f"Fold {fold} epoch {epoch+1}/{cfg.epochs} train",epoch=epoch,numerical_guard=cfg.decoder in ('FreqControl','FreqSegformer','WPFormer'))
+            logs=train_epoch(model,train_loader,criterion,optimizer,scaler,device,cfg,f"Fold {fold} epoch {epoch+1}/{cfg.epochs} train",epoch=epoch,numerical_guard=cfg.decoder in ('FreqControl','FreqSegformer','WPFormer','WaveletSegformer','DetailSegformer'))
             rank_system=collect_rank_values(system_metrics(device))
             if main:
                 val_start=time.perf_counter()

@@ -27,6 +27,19 @@ class NativeResolutionModel(torch.nn.Module):
         return F.interpolate(logits, size=shape, mode='bilinear', align_corners=False)
 
 def build_model(cfg, pretrained=True):
+    if cfg.decoder == 'DetailSegformer':
+        from dataclasses import replace
+        from .native_detail import NativeDetailRefiner
+        parent = build_model(replace(cfg, decoder='Segformer', init_checkpoint_mode='full'), pretrained)
+        return NativeDetailRefiner(parent, basis=cfg.detail_basis, width=cfg.detail_width)
+    if cfg.decoder == 'WaveletSegformer':
+        from .wavelet_adapter import WaveletDecoder
+        model = smp.Segformer(encoder_name=cfg.encoder,
+                              encoder_weights=cfg.encoder_weights if pretrained and cfg.encoder_weights != 'none' else None,
+                              in_channels=1, classes=4 if cfg.head == 'sigmoid' else 5)
+        index = next(i for i, channels in enumerate(model.encoder.out_channels) if i > 0 and channels > 0)
+        model.decoder = WaveletDecoder(model.decoder, model.encoder.out_channels[index], index)
+        return model if cfg.input_scale == 1 else NativeResolutionModel(model, cfg.input_scale)
     if cfg.decoder in ('FreqSegformer','FreqControl','WPFormer'):
         if cfg.head!='softmax' or (cfg.input_scale!=1 and cfg.decoder!='WPFormer'):
             raise ValueError('Frequency pilot requires native generalist softmax (WPFormer may use input_scale 2)')
