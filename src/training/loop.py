@@ -49,7 +49,8 @@ def make_loader(dataset,cfg,training=False):
         base=sampler if sampler is not None else torch.utils.data.RandomSampler(dataset,generator=generator)
         sampler=PseudoMixSampler(base,len(dataset),len(dataset.pseudo),cfg.pseudo_fraction,cfg.seed,distributed_rank())
     local_batch=cfg.batch_size//world if training else cfg.batch_size
-    return torch.utils.data.DataLoader(dataset,batch_size=local_batch,shuffle=training and sampler is None,sampler=sampler,worker_init_fn=seed_worker,generator=generator,drop_last=False,**options)
+    drop_last=bool(training and cfg.decoder=='UPerNet')
+    return torch.utils.data.DataLoader(dataset,batch_size=local_batch,shuffle=training and sampler is None,sampler=sampler,worker_init_fn=seed_worker,generator=generator,drop_last=drop_last,**options)
 
 def training_dataset(cfg,train_records):
     """Validation never sees pseudo samples: only the training dataset receives them (pseudo_fraction > 0)."""
@@ -273,7 +274,7 @@ def build_optimizer(model,cfg):
     for name,parameter in model.named_parameters():
         if not parameter.requires_grad:
             continue
-        encoder=name.startswith(('encoder.','model.encoder.','module.encoder.'))
+        encoder=name.startswith(('encoder.','model.encoder.','module.encoder.','module.model.encoder.'))
         no_decay=cfg.zero_decay_norm_bias and (parameter.ndim <= 1 or 'pos_embed' in name or 'pos_block' in name)
         key=encoder,no_decay
         if key not in groups:
@@ -438,7 +439,7 @@ def train_fold(cfg,fold,records=None):
             if main:
                 print(f"\nFold {fold} | epoch {epoch+1}/{cfg.epochs}",flush=True)
             epoch_start=time.perf_counter()
-            logs=train_epoch(model,train_loader,criterion,optimizer,scaler,device,cfg,f"Fold {fold} epoch {epoch+1}/{cfg.epochs} train",epoch=epoch,numerical_guard=cfg.decoder in ('FreqControl','FreqSegformer','WPFormer','WaveletSegformer','DetailSegformer'))
+            logs=train_epoch(model,train_loader,criterion,optimizer,scaler,device,cfg,f"Fold {fold} epoch {epoch+1}/{cfg.epochs} train",epoch=epoch,numerical_guard=cfg.decoder in ('FreqControl','FreqSegformer','WPFormer','WaveletSegformer','DetailSegformer','UPerNet'))
             rank_system=collect_rank_values(system_metrics(device))
             if main:
                 val_start=time.perf_counter()

@@ -10,6 +10,21 @@ def contiguous_mps_features(module, args, features):
         return [feature.contiguous() for feature in features]
     return features
 
+def patch_mps_adaptive_pool(model):
+    # PyTorch MPS rejects AdaptiveAvgPool2d when spatial dims aren't divisible by output_size (e.g. UPerNet PSP 8x50 -> 3,6).
+    # Zero effect on CUDA/CPU; preserves exact state_dict keys.
+    for mod in model.modules():
+        if isinstance(mod, torch.nn.AdaptiveAvgPool2d):
+            orig_forward = mod.forward
+            def _mps_safe_forward(x, _orig=orig_forward, _out=mod.output_size):
+                if x.device.type == 'mps':
+                    oh, ow = (_out, _out) if isinstance(_out, int) else _out
+                    if (oh is not None and x.shape[-2] % oh != 0) or (ow is not None and x.shape[-1] % ow != 0):
+                        return _orig(x.cpu()).to(x.device)
+                return _orig(x)
+            mod.forward = _mps_safe_forward
+    return model
+
 class NativeResolutionModel(torch.nn.Module):
     """Isotropic image upsampling inside the model; loss and predictions stay native.
 
@@ -52,11 +67,13 @@ def build_model(cfg, pretrained=True):
         kwargs['decoder_attention_type'] = cfg.decoder_attention or None
     if cfg.decoder == 'DeepLabV3Plus':
         kwargs.update(encoder_output_stride=cfg.encoder_output_stride, decoder_atrous_rates=tuple(cfg.decoder_atrous_rates))
-    if cfg.decoder not in ('Unet', 'UnetPlusPlus', 'FPN', 'DeepLabV3Plus', 'Segformer'):
+    if cfg.decoder not in ('Unet', 'UnetPlusPlus', 'FPN', 'DeepLabV3Plus', 'Segformer', 'UPerNet'):
         raise ValueError('unsupported decoder')
     model = getattr(smp, cfg.decoder)(**kwargs)
-    if cfg.encoder.startswith(('tu-convnext', 'tu-caformer')):
+    if cfg.encoder.startswith(('tu-convnext', 'tu-caformer', 'tu-eva', 'tu-swin', 'tu-pvt')):
         model.encoder.register_forward_hook(contiguous_mps_features)
+    if cfg.decoder == 'UPerNet':
+        patch_mps_adaptive_pool(model)
     if cfg.parallel_backend == 'ddp' and cfg.encoder.startswith('efficientnet-'):
         # SMP's classic EfficientNet encoder retains classification-only head
         # modules but forward() stops at feature blocks. Freeze these unused
