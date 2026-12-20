@@ -16,6 +16,8 @@ The release was checked in a separate Python 3.10 environment created with `uv s
 
 The bounded training check is not a model-quality experiment. Its predictions and validation values are excluded from the research results. Checkpoints, images, maps, and raw verification logs remain outside public Git.
 
+The public clone was installed with `uv sync --locked`. Its command entrypoints and seven evidence digests passed. Two successive exports produced byte-identical copies of all ten PNG/SVG files after removing SVG timestamps and fixing the element-ID salt.
+
 ## Re-run public checks
 
 ```bash

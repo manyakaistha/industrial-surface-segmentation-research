@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate publication-grade PNG and SVG figures from scrubbed evidence tables.
+"""Generate PNG and SVG figures from scrubbed evidence tables.
 
 This script reads exclusively from ``evidence/*.csv`` and writes deterministic
 PNG (300 DPI) and SVG charts to ``figures/``. It does not rerun training,
@@ -76,6 +76,7 @@ def apply_style() -> None:
             "font.family": "sans-serif",
             "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
             "svg.fonttype": "none",
+            "svg.hashsalt": "surface-segmentation-figures",
         }
     )
 
@@ -88,13 +89,16 @@ def read_csv(path: Path) -> list[dict[str, str]]:
 def save_fig(fig: plt.Figure, out_dir: Path, stem: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_dir / f"{stem}.png", dpi=300, bbox_inches="tight", pad_inches=0.18)
-    fig.savefig(out_dir / f"{stem}.svg", bbox_inches="tight", pad_inches=0.18)
+    fig.savefig(
+        out_dir / f"{stem}.svg",
+        bbox_inches="tight",
+        pad_inches=0.18,
+        metadata={"Date": None},
+    )
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------
 # Figure 1: Submission-ID-backed public score progression
-# ---------------------------------------------------------------------------
 def make_fig01(ev_dir: Path, fig_dir: Path) -> None:
     rows = read_csv(ev_dir / "public_score_progression.csv")
     verified_rows = [
@@ -266,9 +270,7 @@ def make_fig01(ev_dir: Path, fig_dir: Path) -> None:
     save_fig(fig, fig_dir, "fig01_public_score_progression")
 
 
-# ---------------------------------------------------------------------------
 # Figure 2: Two-domain prevalence shift and 1x vs 2x resolution gain
-# ---------------------------------------------------------------------------
 def make_fig02(ev_dir: Path, fig_dir: Path) -> None:
     dom_rows = read_csv(ev_dir / "domain_and_dataset_summary.csv")
     res_rows = read_csv(ev_dir / "resolution_1x_vs_2x.csv")
@@ -462,9 +464,7 @@ def make_fig02(ev_dir: Path, fig_dir: Path) -> None:
     save_fig(fig, fig_dir, "fig02_domain_shift_and_resolution_2x")
 
 
-# ---------------------------------------------------------------------------
 # Figure 3: Distillation negative controls and public outcomes
-# ---------------------------------------------------------------------------
 def make_fig03(ev_dir: Path, fig_dir: Path) -> None:
     d_rows = read_csv(ev_dir / "distillation_gen1_gen2.csv")
 
@@ -648,9 +648,7 @@ def make_fig03(ev_dir: Path, fig_dir: Path) -> None:
     save_fig(fig, fig_dir, "fig03_distillation_negative_and_positive")
 
 
-# ---------------------------------------------------------------------------
 # Figure 4: Pixel reliability calibration and decoding impact
-# ---------------------------------------------------------------------------
 def make_fig04(ev_dir: Path, fig_dir: Path) -> None:
     rel_rows = read_csv(ev_dir / "reliability_calibration_bins.csv")
 
@@ -777,9 +775,7 @@ def make_fig04(ev_dir: Path, fig_dir: Path) -> None:
     save_fig(fig, fig_dir, "fig04_decoding_and_reliability_calibration")
 
 
-# ---------------------------------------------------------------------------
 # Figure 5: Gen-3 ten-model verification and Wave-3 recipe comparison
-# ---------------------------------------------------------------------------
 def make_fig05(ev_dir: Path, fig_dir: Path) -> None:
     rows = read_csv(ev_dir / "gen3_models_and_blends.csv")
     standalone = [r for r in rows if r["record_type"] == "standalone_val_other"]
