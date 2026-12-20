@@ -976,6 +976,53 @@ def make_fig05(ev_dir: Path, fig_dir: Path) -> None:
     save_fig(fig, fig_dir, "fig05_gen3_models_and_blend_peak")
 
 
+def make_fig06(ev_dir: Path, fig_dir: Path) -> None:
+    rows = read_csv(ev_dir / "strategy_gains.csv")
+    groups = [
+        (
+            "Largest adjacent best-score increases",
+            [r for r in rows if r["comparison_kind"] == "adjacent_best"][:5],
+        ),
+        (
+            "Selected research phases",
+            [r for r in rows if r["comparison_kind"] == "research_phase"],
+        ),
+    ]
+    fig, axes = plt.subplots(2, 1, figsize=(10, 8.4))
+    for ax, (title, group) in zip(axes, groups):
+        values = [float(r["delta"]) for r in group]
+        positions = np.arange(len(group))
+        colors = [PALETTE["blue"]] + [PALETTE["teal"]] * (len(group) - 1)
+        ax.barh(positions, values, color=colors, height=0.55)
+        ax.set_yticks(positions, [r["change"] for r in group], fontsize=9)
+        ax.invert_yaxis()
+        ax.set_xlim(0, max(values) * 1.30)
+        for i, value in enumerate(values):
+            ax.text(
+                value + 0.00045,
+                i,
+                f"+{value:.5f}",
+                va="center",
+                fontsize=9,
+                fontweight="bold",
+            )
+        ax.set_xlabel("Recorded public-score increase")
+        ax.set_title(title, loc="left", pad=14)
+        ax.grid(axis="x", color=PALETTE["grid"], linestyle="--", linewidth=0.7)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+    fig.subplots_adjust(left=0.40, right=0.94, top=0.94, bottom=0.13, hspace=0.65)
+    fig.text(
+        0.04,
+        0.035,
+        "Source: evidence/strategy_gains.csv. Phase comparisons aggregate multiple changes and overlap the transitions.\nArchived public subset scores; adaptive selection, no seed replication or isolated causal attribution.",
+        fontsize=8,
+        color=PALETTE["muted"],
+        va="bottom",
+    )
+    save_fig(fig, fig_dir, "fig06_strategy_gains")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate research figures from scrubbed evidence tables."
@@ -991,6 +1038,7 @@ def main() -> None:
     make_fig03(args.evidence_dir, args.figures_dir)
     make_fig04(args.evidence_dir, args.figures_dir)
     make_fig05(args.evidence_dir, args.figures_dir)
+    make_fig06(args.evidence_dir, args.figures_dir)
 
     produced = sorted(args.figures_dir.glob("fig*.*"))
     print(f"Generated {len(produced)} figure files in {args.figures_dir}:")

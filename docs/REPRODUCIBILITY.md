@@ -15,8 +15,9 @@ This guide lists the released artifacts, excluded private assets, commands for d
   - [evidence/decoding_and_calibration.csv](../evidence/decoding_and_calibration.csv)
   - [evidence/reliability_calibration_bins.csv](../evidence/reliability_calibration_bins.csv)
   - [evidence/gen3_models_and_blends.csv](../evidence/gen3_models_and_blends.csv)
+  - [evidence/strategy_gains.csv](../evidence/strategy_gains.csv), derived public-score transitions and phase comparisons.
   - [evidence/evidence_manifest.json](../evidence/evidence_manifest.json) (maps released tables to `62` original archived evidence files and records their SHA256 digests).
-- Reproducible figure generator and rendered assets: [scripts/make_figures.py](../scripts/make_figures.py) and `figures/fig01` through `fig05` in both PNG (`300` DPI) and SVG formats.
+- Reproducible figure generator and rendered assets: [scripts/make_figures.py](../scripts/make_figures.py) and `figures/fig01` through `fig06` in both PNG (`300` DPI) and SVG formats.
 - Released CLI modules (`src.train`, `src.distill`, `src.predict`), canonical split and weight files (`reports/folds.csv`, `source_other_train`, `test_mix_weights`), and six Gen-3 training configs under `configs/`:
   - `configs/convnextv2_base_upernet_f0.json`
   - `configs/convnextv2_base_upernet_w2.json`
@@ -58,15 +59,18 @@ Run the deterministic figure script from the repository root:
 uv run python scripts/make_figures.py
 ```
 
-Expected output: `10` files written under `figures/`:
+Expected output: `12` files written under `figures/`:
 
 - `figures/fig01_public_score_progression.{png,svg}`
 - `figures/fig02_domain_shift_and_resolution_2x.{png,svg}`
 - `figures/fig03_distillation_negative_and_positive.{png,svg}`
 - `figures/fig04_decoding_and_reliability_calibration.{png,svg}`
 - `figures/fig05_gen3_models_and_blend_peak.{png,svg}`
+- `figures/fig06_strategy_gains.{png,svg}`
 
-This command reads exclusively from `evidence/*.csv`. It does not rerun model training, test inference, or leaderboard scoring.
+To rebuild the gain summary from the original released score ledger, run `uv run --locked python scripts/summarize_gains.py` before regenerating figures. It ranks the 37 positive best-score transitions among 76 ensemble records, excludes diagnostic probes and standalone trials, and records submission IDs for every endpoint.
+
+The figure command reads exclusively from `evidence/*.csv`. It does not rerun model training, test inference, or leaderboard scoring.
 
 ### Training, soft-target distillation, and inference commands
 
@@ -102,7 +106,7 @@ uv run python -m src.predict --checkpoint best_model.pt --image sample.jpg --hvf
 uv run --locked python scripts/verify_evidence.py
 ```
 
-2. Re-run `uv run python scripts/make_figures.py` and confirm all `10` PNG/SVG files regenerate cleanly without errors.
+2. Re-run `uv run python scripts/make_figures.py` and confirm all `12` PNG/SVG files regenerate cleanly without errors.
 
 ### Checks verified in the read-only source workspace before release
 

@@ -36,6 +36,11 @@
       "path": "evidence/resolution_1x_vs_2x.csv",
       "bytes": 5431,
       "sha256": "295a1643f2781b2002d9b2c564d472953ab56bc8844015f1079f72d308562331"
+    },
+    {
+      "path": "evidence/strategy_gains.csv",
+      "bytes": 14369,
+      "sha256": "5357ae7001dfa5b1a91fdbfc30095265c3189fe99da2f28cff2f92f1ea517b5b"
     }
   ],
   "original_evidence_sources": [

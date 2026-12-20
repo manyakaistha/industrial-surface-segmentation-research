@@ -16,7 +16,7 @@ The release was checked in a separate Python 3.10 environment created with `uv s
 
 The bounded training check is not a model-quality experiment. Its predictions and validation values are excluded from the research results. Checkpoints, images, maps, and raw verification logs remain outside public Git.
 
-The public clone was installed with `uv sync --locked`. Its command entrypoints and seven evidence digests passed. Two successive exports produced byte-identical copies of all ten PNG/SVG files after removing SVG timestamps and fixing the element-ID salt.
+At the initial release, the public clone was installed with `uv sync --locked`. Its command entrypoints and seven evidence digests passed. Two successive exports produced byte-identical copies of all ten PNG/SVG files after removing SVG timestamps and fixing the element-ID salt.
 
 ## Re-run public checks
 
@@ -28,6 +28,10 @@ uv run --locked python scripts/make_figures.py
 ```
 
 Training and checkpoint inference checks require the external inputs described in [the reproducibility guide](REPRODUCIBILITY.md). The exact final-map contract is in [the final recipe](FINAL_RECIPE.md).
+
+## Strategy summary verification
+
+`scripts/summarize_gains.py` reproduces 37 positive best-score transitions and four phase comparisons from 76 eligible ensemble records. Every reported delta was checked against its two endpoint scores, and the transitions were checked for descending gain order. The largest transition ends at submission `57970678`. The eight released evidence tables pass their manifest hashes. Two successive exports of all twelve PNG/SVG figures are byte-identical. These commands summarize archived outcomes; they do not rerun competition scoring.
 
 ## Evidence limits
 

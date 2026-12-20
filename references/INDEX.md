@@ -8,3 +8,5 @@
 The source package contains the selected training and inference implementation. Figures are regenerated from the released evidence tables. Data, weights, and probability caches are external inputs.
 
 - [Release verification](../docs/VERIFICATION.md): executed training, inference, teacher export, decoder and evidence checks.
+
+- [Largest gains and best strategy](../docs/REPORT.md#11-which-steps-gave-the-largest-gains): ranked public-score transitions, phase comparisons, and the selected research strategy. Regenerate `evidence/strategy_gains.csv` with `uv run python scripts/summarize_gains.py`.
