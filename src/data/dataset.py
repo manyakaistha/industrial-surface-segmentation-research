@@ -46,38 +46,47 @@ def resolve_pseudo_path(cfg):
     return path if path.is_absolute() else Path(cfg.data_root)/path
 
 class PseudoLabels:
-    """Teacher pseudo-labels for unlabeled test strips (scripts/make_pseudo_labels.py npz).
+    """Teacher pseudo-labels for unlabeled test strips (hard label/conf npz OR soft probs_u8 npz).
 
-    The npz is decompressed once into a uint8 (N,128,800) memmap cache (0=background, 1..4=class,
-    255=ignore, with conf/255 < pseudo_confidence folded into ignore). Workers reopen the memmap
-    lazily, so DataLoader workers (incl. spawn/DDP) never pickle the label array.
+    Hard mode (cfg.pseudo_soft=False): decompresses into uint8 (N,128,800) memmap (0=bg, 1..4=cls, 255=ignore).
+    Soft mode (cfg.pseudo_soft=True): decompresses into uint8 (N,4,128,800) memmap (0..255 scaled probs, sum<=255).
+    Workers reopen the memmap lazily, so DataLoader workers (incl. spawn/DDP) never pickle the label array.
     """
     def __init__(self, cfg, cache_dir):
         from src.utils.logging import sha256_file
         source = resolve_pseudo_path(cfg)
         if not source.is_file():
             raise FileNotFoundError(f'pseudo_labels not found: {source}')
-        self.source, self.sha256 = source, sha256_file(source)
+        self.source, self.sha256, self.soft = source, sha256_file(source), bool(cfg.pseudo_soft)
         threshold = int(np.ceil(round(cfg.pseudo_confidence*255, 6)))
         cache_dir = Path(cache_dir); cache_dir.mkdir(parents=True, exist_ok=True)
-        self.path = cache_dir/f'pseudo_{self.sha256[:16]}_c{threshold}.npy'
+        tag = f'pseudo_soft_{self.sha256[:16]}.npy' if self.soft else f'pseudo_{self.sha256[:16]}_c{threshold}.npy'
+        self.path = cache_dir/tag
         from src.training.distributed import distributed_active, distributed_rank
         builder = distributed_rank() == 0   # under DDP only rank 0 writes; the others wait at the barrier below
         with np.load(source, allow_pickle=False) as z:
             self.image_ids = [str(v) for v in z['image_ids']]
             if builder and not self.path.exists():
-                label, conf = z['label'], z['conf']
-                if label.dtype != np.uint8 or label.shape != (len(self.image_ids), HEIGHT, WIDTH) or conf.shape != label.shape:
-                    raise ValueError('pseudo npz needs uint8 label/conf shaped (N,128,800)')
-                counts = np.bincount(label.ravel(), minlength=256)
-                if counts[5:255].any():
-                    raise ValueError('pseudo labels must be 0..4 or 255')
-                if threshold > 0:
-                    label[conf < threshold] = 255
-                # Atomic publish (private temp file + rename): a crashed build never leaves a truncated cache.
-                tmp = cache_dir/f'{self.path.stem}.{os.getpid()}.tmp.npy'
-                np.save(tmp, label)
-                os.replace(tmp, self.path)
+                if self.soft:
+                    probs = z['probs_u8']
+                    if probs.dtype != np.uint8 or probs.shape != (len(self.image_ids), 4, HEIGHT, WIDTH):
+                        raise ValueError('soft pseudo npz needs uint8 probs_u8 shaped (N,4,128,800)')
+                    tmp = cache_dir/f'{self.path.stem}.{os.getpid()}.tmp.npy'
+                    np.save(tmp, probs)
+                    os.replace(tmp, self.path)
+                else:
+                    label, conf = z['label'], z['conf']
+                    if label.dtype != np.uint8 or label.shape != (len(self.image_ids), HEIGHT, WIDTH) or conf.shape != label.shape:
+                        raise ValueError('pseudo npz needs uint8 label/conf shaped (N,128,800)')
+                    counts = np.bincount(label.ravel(), minlength=256)
+                    if counts[5:255].any():
+                        raise ValueError('pseudo labels must be 0..4 or 255')
+                    if threshold > 0:
+                        label[conf < threshold] = 255
+                    # Atomic publish (private temp file + rename): a crashed build never leaves a truncated cache.
+                    tmp = cache_dir/f'{self.path.stem}.{os.getpid()}.tmp.npy'
+                    np.save(tmp, label)
+                    os.replace(tmp, self.path)
         if distributed_active():
             import torch.distributed as dist
             dist.barrier()
@@ -94,9 +103,11 @@ class PseudoLabels:
         return {k: (None if k == '_labels' else v) for k, v in self.__dict__.items()}
 
     def mask(self, index):
-        """(4,H,W) float32 one-hot with IGNORE in all channels of ignored pixels."""
+        """(4,H,W) float32: binary+IGNORE (hard mode) or continuous [0,1] calibrated probs (soft mode)."""
         if self._labels is None:
             self._labels = np.load(self.path, mmap_mode='r')
+        if self.soft:
+            return np.asarray(self._labels[index], dtype=np.float32) * (1.0 / 255.0)
         label = np.asarray(self._labels[index])
         mask = (label[None] == np.arange(1, 5, dtype=np.uint8)[:, None, None]).astype(np.float32)
         mask[:, label == 255] = IGNORE
@@ -104,7 +115,7 @@ class PseudoLabels:
 
     def metadata(self, cfg):
         return dict(path=str(self.source), sha256=self.sha256, images=len(self), fraction=cfg.pseudo_fraction,
-                    confidence=cfg.pseudo_confidence, weight=cfg.pseudo_weight, cache=str(self.path))
+                    confidence=cfg.pseudo_confidence, weight=cfg.pseudo_weight, soft=self.soft, cache=str(self.path))
 
 class SurfaceDataset(torch.utils.data.Dataset):
     """Labelled records occupy indices [0, len(records)); with `pseudo`, indices len(records)+j
@@ -177,7 +188,7 @@ class SurfaceDataset(torch.utils.data.Dataset):
         mask = mask.copy(); mask[:, placed] = 0; mask[c, placed] = 1
         return image, mask
 
-    # ---- rect_paste: simulator of the "other"-source compositing (reports/PASTE_GENERATOR_20261114.md) ----
+    # ---- rect_paste: compositing simulator for "other"-domain steel strips ----
     RECT_LOG_GAIN_SD = 0.2      # contrast: sd of log std-ratio between two copies is .23 (per copy ~.16)
     RECT_OFFSET_SD = 14.0       # brightness follows the target background (r=.83); per-copy residual ~14 grey levels
     RECT_MIN_AREA = 30
@@ -190,7 +201,7 @@ class SurfaceDataset(torch.utils.data.Dataset):
         policy = self.cfg.augmentation
         allowed = None
         if policy.get('rect_paste_source', 'other') == 'other':
-            path = Path(policy.get('rect_paste_membership', 'reports/source_membership.csv'))
+            path = Path(policy.get('rect_paste_membership', 'reports/source_other_train.csv'))
             if not path.exists():
                 raise FileNotFoundError(f'rect_paste_source=other needs {path} (or use rect_paste_source=all)')
             allowed = {row['image_id'] for row in read_rows(path) if row['source'] == 'other'}
@@ -260,7 +271,7 @@ class SurfaceDataset(torch.utils.data.Dataset):
         Inside each footprint the target labels become the donor's labels (all classes; zeros = background)."""
         policy = self.cfg.augmentation
         image, mask = image.copy(), mask.copy()
-        busy = cv2.dilate(mask.max(0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        busy = cv2.dilate((mask.max(0) > 0.25).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
         donors = []
         for _ in range(np.random.randint(1, int(policy.get('rect_paste_max', 2))+1)):
             for _ in range(6):
@@ -299,12 +310,19 @@ class SurfaceDataset(torch.utils.data.Dataset):
             r = self.records[index]; image_id = r['image_id']
             mask = np.zeros((4, HEIGHT, WIDTH), np.float32) if self.test else np.stack([rle_decode(v) for v in r['rles']]).astype(np.float32)
         if self.training:
-            if np.random.random() < self.cfg.augmentation.get('copy_paste', 0):
+            if not pseudo and np.random.random() < self.cfg.augmentation.get('copy_paste', 0):
                 image, mask = self.copy_paste(image, mask)
             rect = self.cfg.augmentation.get('rect_paste', 0)
-            if rect > 0 and np.random.random() < rect:   # no RNG draw when off: existing configs unchanged
+            rect_pseudo = self.cfg.augmentation.get('rect_paste_on_pseudo', 0)
+            if pseudo and rect_pseudo > 0:
+                if np.random.random() < rect_pseudo:
+                    # Cross-Domain Test-BG RectPaste: paste real fold-train GT defects onto real test steel!
+                    image, mask = self.rect_paste(image, mask, index=-1)
+            elif (not pseudo) and rect > 0 and np.random.random() < rect:   # no RNG draw when off: existing configs unchanged
                 clean = self._rect_donors()[2]
-                if clean and np.random.random() < self.cfg.augmentation.get('rect_paste_clean_bg', 0):
+                # Never overwrite rare real defect_a or defect_b strips when swapping clean_bg
+                has_rare = bool(mask[0].any() or mask[1].any()) if self.cfg.augmentation.get('rect_paste_protect_rare', False) else False
+                if clean and (not has_rare) and np.random.random() < self.cfg.augmentation.get('rect_paste_clean_bg', 0):
                     # test-like composite: paste onto a clean "other"-source strip of this split instead
                     image, mask = self.raw_image(int(np.random.choice(clean))), np.zeros((4, HEIGHT, WIDTH), np.float32)
                 image, mask = self.rect_paste(image, mask, index)

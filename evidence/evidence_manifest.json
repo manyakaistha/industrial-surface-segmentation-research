@@ -1,0 +1,415 @@
+{
+  "schema_version": "1.0",
+  "note": "Original source file SHA256 digests recorded from the read-only research workspace. Account identifiers in archived receipt filenames have been replaced with <redacted_account> while preserving exact file digests. Released tables under evidence/ are derived from these original artifacts and exclude operational logs and system telemetry.",
+  "released_tables": [
+    {
+      "path": "evidence/decoding_and_calibration.csv",
+      "bytes": 12712,
+      "sha256": "ec50fb7fe48c51dff5f5c98ca430daf53a43b553f27c381f524e7295c27fdf56"
+    },
+    {
+      "path": "evidence/distillation_gen1_gen2.csv",
+      "bytes": 4899,
+      "sha256": "0383439dacdcf42c49808cae9a474d0e953cfe294d9ef6a330e83f99b7cc6ba7"
+    },
+    {
+      "path": "evidence/domain_and_dataset_summary.csv",
+      "bytes": 1478,
+      "sha256": "42ea8ba67dd0f036847dae51cfa551ba7c7e9e1e23e24d1487f632c11b57a09b"
+    },
+    {
+      "path": "evidence/gen3_models_and_blends.csv",
+      "bytes": 10194,
+      "sha256": "bf30c6c8436d7aa5f1e3cacdac15d63e1d399ae6e58e764b85f139b498818333"
+    },
+    {
+      "path": "evidence/public_score_progression.csv",
+      "bytes": 24929,
+      "sha256": "f653024581376c89ec386b8dd4dbae85215d9436ec10ae4c4340554e2ab84d5c"
+    },
+    {
+      "path": "evidence/reliability_calibration_bins.csv",
+      "bytes": 4151,
+      "sha256": "638cb4617a36e8c268b0cdd1638655ed3561f17efff7d10aab6487f0bfe33b41"
+    },
+    {
+      "path": "evidence/resolution_1x_vs_2x.csv",
+      "bytes": 5431,
+      "sha256": "295a1643f2781b2002d9b2c564d472953ab56bc8844015f1079f72d308562331"
+    }
+  ],
+  "original_evidence_sources": [
+    {
+      "sanitized_source_path": "submission.csv",
+      "bytes": 2372851,
+      "sha256": "dc64999bf843432f14d185d18a7d24da03d54888563a17eb3f3c1ad1b884f93f",
+      "description": "Final promoted peak submission CSV (12,000 rows, 0.77353, ref 58757663)"
+    },
+    {
+      "sanitized_source_path": "submission.metadata.json",
+      "bytes": 552,
+      "sha256": "e710880a7db79863e452f58b312b9f987d8c4e00c81143c428f05b26fd26302f",
+      "description": "Peak submission metadata with SHA256, score, ref, recipe, test_pred_rate"
+    },
+    {
+      "sanitized_source_path": "track_record/scores/SCORE_HISTORY.csv",
+      "bytes": 25752,
+      "sha256": "edeaf51662ef3477ba0a5a94cc111fb9da42df211ef1e80d3d5d051626df8388",
+      "description": "Chronological public leaderboard score ledger"
+    },
+    {
+      "sanitized_source_path": "track_record/strategies/STRATEGY_LEDGER.csv",
+      "bytes": 18007,
+      "sha256": "23f6b66488d6b6327a30caf3dcc857fd0807f28bce062b34a112c4454e8d6226",
+      "description": "49-row pre-Gen-2 strategy outcome ledger"
+    },
+    {
+      "sanitized_source_path": "track_record/data/resolution_comparison_1x_vs_2x.csv",
+      "bytes": 5742,
+      "sha256": "5dc34606582026e94e7fd4f09bb4dcb290fd800abf919b7b2f4c799f9b3920ee",
+      "description": "Matched 1x vs 2x standalone and ensemble comparison table"
+    },
+    {
+      "sanitized_source_path": "reports/source_membership.csv",
+      "bytes": 500286,
+      "sha256": "06df8a2f75822a3f1eb1d8cae6456d78d191085a5045bef1a4accb6fcc1468ce",
+      "description": "Per-image Severstal/other/ambiguous source classification"
+    },
+    {
+      "sanitized_source_path": "reports/folds.csv",
+      "bytes": 246040,
+      "sha256": "05e213f54f70ebf673842d1ed403a814dfd060c8e6a1a5066bc8ef7a330fe9d7",
+      "description": "Canonical combination-stratified 5-fold CV split (seed 42)"
+    },
+    {
+      "sanitized_source_path": "reports/eda_stats.json",
+      "bytes": 16471,
+      "sha256": "51aff37a8ff843005a9f3ac1447172c66edca9e6e04b8119175ad66c35f3803b",
+      "description": "Stage-2 EDA statistics (geometry, photometry, disjointness, morphology)"
+    },
+    {
+      "sanitized_source_path": "runs/op_probe_20261109/source.json",
+      "bytes": 1070,
+      "sha256": "724a19921e0a40e69bfb559c273f8ba2324ebc13e7fc604f44eb39e568fc09d6",
+      "description": "Two-domain spectral, JPEG, and prevalence summary"
+    },
+    {
+      "sanitized_source_path": "runs/op_probe_20261109/verify.json",
+      "bytes": 286010,
+      "sha256": "09513ba1cacf65fa2f57843b3872d0b22832c304886dff0826a04872520ce7cf",
+      "description": "High-pass correlation verification of Severstal downscale matches"
+    },
+    {
+      "sanitized_source_path": "runs/decode_study_20261114/results.json",
+      "bytes": 30346,
+      "sha256": "ca68b875481e7720d6f569c05e2dda87e46ea79f3ff01437d28b9a6c86ecd1ce",
+      "description": "Fold-0/1 other decoding study (FIXED, D1k, Bayes rules, O1/O2 oracles)"
+    },
+    {
+      "sanitized_source_path": "runs/metric_probe_20261114/p1_tiny_blob_on_empty.csv",
+      "bytes": 2354788,
+      "sha256": "bc511e9faa4e932b104400cfe5599bb0a6b30a021a2544a5bd6b7b5ea43f10be",
+      "description": "4-pixel empty-pair metric probe submission (ref 58332954, score 0.46583)"
+    },
+    {
+      "sanitized_source_path": "runs/frequency_next_20261115/evaluation.json",
+      "bytes": 18759,
+      "sha256": "5a4ff559bdc4a0c794eae41df7105834844ee23e1e732a719369d8108b043b05",
+      "description": "Fold-0 other FFT and Haar frequency pilot evaluation"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/evaluation.json",
+      "bytes": 45976,
+      "sha256": "732de3f59bc689b4e32951484f907b547c80f95562037d2d3fbc2db5a915aed5",
+      "description": "6-member Gen-2 standalone parent vs student evaluation"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/half_evaluation_snapshot.json",
+      "bytes": 9601,
+      "sha256": "40223403801478d7c7f72d105122251709d85f5abb05080dccba7531ad4e9ce7",
+      "description": "Isolated Fold-1 half-strength Gen-2 SF comparison"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/pooled_b4.json",
+      "bytes": 4952,
+      "sha256": "1860ce5079bc520345da3fb563c90010d2cda7bcac14308caf4cff0580274835",
+      "description": "Pooled B4 F2-F4 disjoint evaluation (N=2,362) with matched calibrated-parent control"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/decisions.json",
+      "bytes": 859,
+      "sha256": "f007bc2febc2f827e0360b3f9c4a025178df4810ec1eaa1d7235e76d0b33290f",
+      "description": "Gen-2 round disposition decisions and provenance caveat"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/public/gen2_sf1.json",
+      "bytes": 802,
+      "sha256": "2b48f255f9429f2e6d39ec8847f53f18672f3c0648d3bb231bac965f8ace0702",
+      "description": "Gen-2 raw SF F1 API score receipt (ref 58454742, 0.76102)"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/public/gen2_sf1_cal.json",
+      "bytes": 814,
+      "sha256": "dd12d8a41f6999c7bdb8fd46ded708c76e4e36e83cacc7c95f56a68efc059158",
+      "description": "Gen-2 calibrated SF F1 API score receipt (ref 58454828, 0.76082)"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/public/gen2_sf1_half_b4_parentcal.json",
+      "bytes": 854,
+      "sha256": "ad08667b6396f2573872821d41a12bb27bf7345278e1c5b98660668418d78125",
+      "description": "Gen-2 half SF1 + B4 parent cal API score receipt (ref 58463484, 0.76053)"
+    },
+    {
+      "sanitized_source_path": "runs/gen2_completion_20261117/public/gen2_sf1_half_<redacted_account>.json",
+      "bytes": 717,
+      "sha256": "62ea71ad1273b64789c1b27f61483e88d611f09f2aa6d07dc67bebaf1ac956d9",
+      "description": "Gen-2 isolated half SF1 API score receipt (ref 58464828, 0.76100)"
+    },
+    {
+      "sanitized_source_path": "runs/v2_candidates_20261117/local_cal_cv_f01.json",
+      "bytes": 2600,
+      "sha256": "bb027e5065d8161169827dd5469878e76f9f869102493b05f7e5b3963264a6f1",
+      "description": "Cross-validated Platt logit and power calibration parameters on F0+F1 other"
+    },
+    {
+      "sanitized_source_path": "runs/v2_candidates_20261117/local_gains_f01.json",
+      "bytes": 14814,
+      "sha256": "dce4c19159d527c01f5ec467b8c6bc14ab8bf70042203f9b19b1b06db53a48e8",
+      "description": "Reliability bins and local post-processing sweep on F0+F1 other"
+    },
+    {
+      "sanitized_source_path": "runs/v2_candidates_20261117/public/rel_cal_76102_<redacted_account>.json",
+      "bytes": 811,
+      "sha256": "c608def603fbcd48629756ca242ba7f59667f9d9a3a8e5203f8ad78e169d42f8",
+      "description": "Power mask calibration API score receipt (ref 58468073, 0.76250)"
+    },
+    {
+      "sanitized_source_path": "runs/platt_candidates_20261120/public/rel_cal_platt_fill_<redacted_account>.json",
+      "bytes": 956,
+      "sha256": "d63cf1be76bb159890bdc402d6a7a2960fa9871084021587b739929c4b19b807",
+      "description": "Platt logit + hole-fill API score receipt (ref 58614423, 0.76402)"
+    },
+    {
+      "sanitized_source_path": "runs/platt_candidates_20261120/public/mask_par25_platt_fill_<redacted_account>.json",
+      "bytes": 965,
+      "sha256": "907e88a9f245ceca9fd55685424974376fe40f543c1266e3528ce8f46831dffe",
+      "description": "25% parent mask + Platt fill API score receipt (ref 58614449, 0.76365)"
+    },
+    {
+      "sanitized_source_path": "runs/platt_candidates_20261120/public/rel_cal_platt_tuned_presence_<redacted_account>.json",
+      "bytes": 1045,
+      "sha256": "fae16ac33da94a4203a9e5da579d538a6e7cc578c64787cc2060ab60e749da24",
+      "description": "Tuned presence gates API score receipt (ref 58632584, 0.76352)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/teacher_gen3_soft.json",
+      "bytes": 489,
+      "sha256": "8fa898e42fad9ae49ffacc0941a6d8cea8c140201ccfc38f35ef3bac88ac94fc",
+      "description": "Gen-3 soft-target teacher summary (from 0.76402 ref 58614423)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1/eval_summary.json",
+      "bytes": 15542,
+      "sha256": "7638b5e5c7e3666fa017b1aa40a3bfe67cc17ea1509f2d6af47dba20071be6a7",
+      "description": "Gen-3 Wave-1 Fold-0 held-out other standalone and blend evaluation"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/ensemble_lab_trackAB.json",
+      "bytes": 32805,
+      "sha256": "a1764349ff097df9f2db9a6ccbdf598a57a4abe94dab61409919243037b93209",
+      "description": "Gen-3 multi-fold linear blend lab results"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/ensemble_lab_trackCD.json",
+      "bytes": 23924,
+      "sha256": "c3a0bcb74a2cd00e2bc56433f02624f53998dd9b150f075e13bf645c7d6a0ec3",
+      "description": "Gen-3 pre-blend gamma and power-mean blend lab results"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1_submissions/public/gen3_convnextv2b_uper_f0_standalone_<redacted_account>.json",
+      "bytes": 434,
+      "sha256": "d0a4b27694515f7285c11d4d29d971fa6a18876f4ce95f1870e8f8b296887fbe",
+      "description": "Gen-3 standalone ConvNeXtV2-Base F0 upload receipt (ref 58672265, 0.76178)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1_submissions/public/gen3_w1_locked_mask50_<redacted_account>.json",
+      "bytes": 438,
+      "sha256": "434bb7e3406efe74e2f9d7982418dd74d10e62f54d4765c5407d01d6af62cff3",
+      "description": "Gen-3 W1 locked-presence mask blend upload receipt (ref 58668019, 0.76830)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1_submissions/public/gen3_w1_blend35_<redacted_account>.json",
+      "bytes": 437,
+      "sha256": "45d48ff0730ba6756d842ae30ace59bacf3d9a74c2baa5224f0ffd75d68d4b59",
+      "description": "Gen-3 W1 35% blend upload receipt (ref 58668029, 0.77003)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1_full_submissions/public/gen3_w1_55b45_top3_<redacted_account>.json",
+      "bytes": 456,
+      "sha256": "439c1c7530efe7af87bbff425e53e605714ee86c03a6c5407857d912432f82c1",
+      "description": "Gen-3 W1 45% top-3 upload receipt (ref 58678601, 0.77086)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1_full_submissions/public/gen3_w1_split_4arch_top3_<redacted_account>.json",
+      "bytes": 443,
+      "sha256": "8cd8abb8d9d5db138447482d9d27af2c941c68aeafa1cf2aad936fbd5f493d44",
+      "description": "Gen-3 W1 decoupled 4-arch/top-3 upload receipt (ref 58678604, 0.77199)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_submissions/public/gen3_w2_split_50g3_<redacted_account>.json",
+      "bytes": 444,
+      "sha256": "18ac52a3b340fa6476cd2dd01328db876fa875eae8999fb33432d2cd2403b152",
+      "description": "Gen-3 W2 50/65 split upload receipt (ref 58703864, 0.77162)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_submissions/public/gen3_w2_split_60g3_<redacted_account>.json",
+      "bytes": 444,
+      "sha256": "7ca16288820776a5e377e99d6a0c9d448b1aa00be24cd7e06c46b2d8087dfb43",
+      "description": "Gen-3 W2 55/75 split upload receipt (ref 58703868, 0.77208)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_cal_submissions/public/gen3_w2_60p80m_old_<redacted_account>.json",
+      "bytes": 415,
+      "sha256": "666da6d057aed4ba5e67ba83bcf14a22c3cec8ce6481add718df2ef172b70d63",
+      "description": "Gen-3 W2 60/80 linear upload receipt (ref 58704349, 0.77237)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_cal_submissions/public/gen3_w2_70p90m_ed53_<redacted_account>.json",
+      "bytes": 421,
+      "sha256": "e5008a77337c647375bf8d156a90e3e8a0501850961eb6d1da0d370645527c9a",
+      "description": "Gen-3 W2 tightened ED_MIN upload receipt (ref 58704359, 0.77187)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_pow_submissions/public/gen3_w2_pow75_60p80m_g75_<redacted_account>.json",
+      "bytes": 465,
+      "sha256": "293ea871d58807e13bfa1468b36cc5f51dfb00b7195adc277772e277a7708970",
+      "description": "Gen-3 W2 power-mean r=0.75 upload receipt (ref 58706388, 0.77212)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_pow_submissions/public/gen3_w2_g115_pow80_65p85m_g75_<redacted_account>.json",
+      "bytes": 472,
+      "sha256": "77402123b0c72630e6208e66ef305ee0c89132dcfe932da665692df796c2b98e",
+      "description": "Gen-3 W2 pre-blend gamma + power-mean upload receipt (ref 58706393, 0.77183)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2_75p90m_submission/public/gen3_w2_75p90m_old_h10_<redacted_account>.json",
+      "bytes": 466,
+      "sha256": "2fc791670f6c236301ea5382f55bb53a3e54c7cc668ef2fd97f942198c38d2c6",
+      "description": "Gen-3 W2 75/90 linear upload receipt (ref 58706718, 0.77257)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_submissions/public/gen3_w3_10m_75p90m_<redacted_account>.json",
+      "bytes": 247,
+      "sha256": "1ab1c2467a45fe3df14f5648213ed13e7403f1d66f6e35a8de5fe0bdbd30f516",
+      "description": "Gen-3 W3 10-model 75/90 upload receipt (ref 58736287, 0.77303)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_submissions/public/gen3_w3_10m_85p95m_<redacted_account>.json",
+      "bytes": 401,
+      "sha256": "fa916988f434eb2c0fc60a18f4e2cd9e6b86188c10685ccedb4359af6c2fb866",
+      "description": "Gen-3 W3 10-model 85/95 upload receipt (ref 58736315, 0.77258)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_submissions/public/gen3_w3_10m_100g3_<redacted_account>.json",
+      "bytes": 408,
+      "sha256": "0ccd4b0a70ff766818674027cda6c270b50cef9c8832e9154c22e36ce9e1fae0",
+      "description": "Gen-3 W3 10-model 100% Gen-3 upload receipt (ref 58736320, 0.77040)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_postproc_submissions/public/gen3_w3_10m_75p90m_seed65_<redacted_account>.json",
+      "bytes": 413,
+      "sha256": "e08c2256b400ad3e7fb76fc57f904949bce2c100334414c18e05d6d3f8c87cf3",
+      "description": "Gen-3 W3 rejected seed65 CC pruning upload receipt (ref 58757114, 0.77202)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_postproc_submissions/public/gen3_w3_10m_75p90m_seed65_g3cal_<redacted_account>.json",
+      "bytes": 426,
+      "sha256": "8be85a4593b4df52859f0eb4494e1a1495832c0a9bedf412d654e9bd2a4bad30",
+      "description": "Gen-3 W3 rejected seed65 + g3cal upload receipt (ref 58757120, 0.77188)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_peak_submissions/public/gen3_w3_10m_68p88m_<redacted_account>.json",
+      "bytes": 402,
+      "sha256": "c362188ba7b0a8d0cae2d921453e410ab19feec1b835600377794815e6c7cc2b",
+      "description": "Gen-3 W3 PEAK 68p/88m upload receipt (ref 58757663, 0.77353)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_peak_submissions/public/gen3_w3_10m_72p95m_<redacted_account>.json",
+      "bytes": 412,
+      "sha256": "77587fb9c9ca98e654e90e6a80c13a6c4b0cde6a7dcb6ab29023411d15b55325",
+      "description": "Gen-3 W3 72p/95m upload receipt (ref 58757677, 0.77322)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_peak_submissions/candidates/gen3_w3_10m_68p88m/metadata.json",
+      "bytes": 289,
+      "sha256": "c2289e60b79f627be08899bc1ca1f60f454a0db4b568a0276106a9b9c95c0f70",
+      "description": "Gen-3 W3 PEAK 68p/88m candidate build metadata"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3_peak_submissions/candidates/gen3_w3_10m_62p85m/metadata.json",
+      "bytes": 287,
+      "sha256": "3cd4815eae0905eee6ff76a3995357a6a834a57f8f503775e7972ac61669fbad",
+      "description": "Gen-3 W3 62p/85m lower-bracket candidate build metadata (ref 58757835, 0.77267)"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1/artifacts/gen3_convnextv2b_uper_f0/production/fold0/val_other_hvflip.npz",
+      "bytes": 65847804,
+      "sha256": "a6e35139e1404b78e54523538a44be89dff38b52b1d15953a72572899aabce57",
+      "description": "Gen-3 Wave 1 held-out other 4-flip validation probability map for gen3_convnextv2b_uper_f0"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1/artifacts/gen3_caformerm36_uper_f0/production/fold0/val_other_hvflip.npz",
+      "bytes": 87949744,
+      "sha256": "645c347059148c271e0e0d11b7a3040234a0c2f5dc86b0c099c5c2cef81e3232",
+      "description": "Gen-3 Wave 1 held-out other 4-flip validation probability map for gen3_caformerm36_uper_f0"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1/artifacts/gen3_mitb5_sf_f0/production/fold0/val_other_hvflip.npz",
+      "bytes": 64749238,
+      "sha256": "ec2f258f2d6b9a85d4bb334a96dab6a29a35756a815e4386881c648742eb639c",
+      "description": "Gen-3 Wave 1 held-out other 4-flip validation probability map for gen3_mitb5_sf_f0"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave1/artifacts/gen3_hrnetw48_fpn_f0/production/fold0/val_other_hvflip.npz",
+      "bytes": 87422769,
+      "sha256": "00ba926fd436da59ac4d74b12bf21318009e997cbf7fe9012b357ccff478e798",
+      "description": "Gen-3 Wave 1 held-out other 4-flip validation probability map for gen3_hrnetw48_fpn_f0"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2/artifacts/gen3_convnextv2b_uper_f1/production/fold1/val_other_hvflip.npz",
+      "bytes": 50240471,
+      "sha256": "54fbea8cf5bd1f88d935e2c6a369067f3fdbe73fdedd33c1c0bf54406e7dab14",
+      "description": "Gen-3 Wave 2 held-out other 4-flip validation probability map for gen3_convnextv2b_uper_f1"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2/artifacts/gen3_mitb5_uper_f1/production/fold1/val_other_hvflip.npz",
+      "bytes": 66319713,
+      "sha256": "00cad10f07b234068509baf4d0df60f251da5911e7aa91641e76c010dff23d8d",
+      "description": "Gen-3 Wave 2 held-out other 4-flip validation probability map for gen3_mitb5_uper_f1"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2/artifacts/gen3_convnextv2b_uper_f2/production/fold2/val_other_hvflip.npz",
+      "bytes": 62083571,
+      "sha256": "314193efacb20d8c8343fba3f691dc2a0676ed5ca248ac862c979554c4011335",
+      "description": "Gen-3 Wave 2 held-out other 4-flip validation probability map for gen3_convnextv2b_uper_f2"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave2/artifacts/gen3_convnextv2b_uper_f3/production/fold3/val_other_hvflip.npz",
+      "bytes": 55137931,
+      "sha256": "a0525de59278c638198c2937fd1598bc1e5dc1d4e0b380dfbea2530acc5c2250",
+      "description": "Gen-3 Wave 2 held-out other 4-flip validation probability map for gen3_convnextv2b_uper_f3"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3/artifacts/gen3_convnextv2b_uper_f4/production/fold4/val_other_hvflip.npz",
+      "bytes": 52082269,
+      "sha256": "52af6aeefbfb01f994400226f1530b54492f653870aa63b64b0afc8cc244a048",
+      "description": "Gen-3 Wave 3 held-out other 4-flip validation probability map for gen3_convnextv2b_uper_f4"
+    },
+    {
+      "sanitized_source_path": "runs/gen3_20261121/wave3/artifacts/gen3_caformerm36_uper_f1/production/fold1/val_other_hvflip.npz",
+      "bytes": 91935161,
+      "sha256": "b5401e72f89794c43b6afcd44441d6cdbe356086c2c0ef8359972ccecdccca4f",
+      "description": "Gen-3 Wave 3 held-out other 4-flip validation probability map for gen3_caformerm36_uper_f1"
+    }
+  ]
+}

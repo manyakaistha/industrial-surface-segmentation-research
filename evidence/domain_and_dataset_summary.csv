@@ -1,0 +1,9 @@
+split,domain_subset,image_count,share_of_split,clean_rate,prev_defect_a,prev_defect_b,prev_defect_c,prev_defect_d,spectral_centroid,hf_power,mean_jpeg_bytes,intensity_std,notes
+train,severstal_matched,7360,0.64601,0.55652,0.06005,0.01617,0.34266,0.05326,0.03192,0.02203,22401.4,34.203,Verified 2x downscale of Severstal train split (high-pass corr median 0.80; mask Dice 0.952 on n=500 sample)
+train,other_confirmed,3967,0.3482,0.34863,0.15831,0.0479,0.39375,0.32997,0.04749,0.04049,30552.2,32.866,Non-Severstal composite strips; primary local validation domain (5-fold N=791/814/807/775/780)
+train,ambiguous,66,0.00579,,,,,,,,,,Borderline cosine/high-pass match; excluded from other-only CV subset
+train,all_train,11393,1.0,0.48416,0.09488,0.02747,0.35987,0.14983,,,,,"Full labeled training cohort; 45,572 image-class rows; 0 multi-label pixels across 1,198 multi-class images"
+test,severstal_matched,0,0.0,,,,,,,,,,Zero verified Severstal matches in test split (verified_match_rate_test=0.0 in verify.json)
+test,other_confirmed,2977,0.99233,,,,,,,,,,99.23% of test classified as other; ground-truth labels unavailable
+test,ambiguous,23,0.00767,,,,,,,,,,23 ambiguous test strips (0.77%); do not claim 100% confirmed other
+test,all_test,3000,1.0,,0.22033,0.066,0.47933,0.32967,0.0479,0.04014,29883.2,32.401,"Prevalence columns for all_test show predicted positive rates of peak 0.77353 submission (not ground truth); spectral/JPEG stats are over all 3,000 test strips"
